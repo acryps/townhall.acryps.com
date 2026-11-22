@@ -20,8 +20,16 @@ export class MapComponent extends Component {
 	cursorColor?: string;
 
 	scale = 0.8;
-	readonly minimumWidth = 10;
-	readonly maximumWidth = 1000;
+
+	// bounds on `scale` itself (not on the rendered resolution) - keeps the reachable zoom range
+	// consistent no matter how wide the screen is, instead of the old behaviour where the maximum
+	// zoom-out level shrank the wider the viewport got
+	readonly minimumScale = 0.01;
+	readonly maximumScale = 4;
+
+	// hard safety net on the actual rendered map-pixel resolution, independent of screen size -
+	// keeps the number of tiles loaded and pixels drawn bounded on very large / ultra-wide screens
+	readonly maximumResolution = 2500;
 
 	width: number;
 	height: number;
@@ -208,19 +216,22 @@ export class MapComponent extends Component {
 	private resize() {
 		const boundingBox = this.rootNode.getBoundingClientRect();
 
+		if (this.scale < this.minimumScale) {
+			this.scale = this.minimumScale;
+		} else if (this.scale > this.maximumScale) {
+			this.scale = this.maximumScale;
+		}
+
 		this.subpixelWidth = boundingBox.width * this.scale;
 		this.subpixelHeight = boundingBox.height * this.scale;
 
-		if (this.subpixelWidth < this.minimumWidth) {
-			this.scale = this.minimumWidth / boundingBox.width;
+		// only kicks in on very large / ultra-wide screens at a high zoom-out level - shrinks the
+		// rendered resolution without touching `scale`, so the requested zoom level is preserved
+		if (this.subpixelWidth > this.maximumResolution) {
+			const factor = this.maximumResolution / this.subpixelWidth;
 
-			return this.resize();
-		}
-
-		if (Math.floor(this.subpixelWidth) > this.maximumWidth) {
-			this.scale = this.maximumWidth / boundingBox.width;
-
-			return this.resize();
+			this.subpixelWidth *= factor;
+			this.subpixelHeight *= factor;
 		}
 
 		this.pixelSize = boundingBox.width / this.subpixelWidth;

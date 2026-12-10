@@ -5012,6 +5012,25 @@ export class PropertyService {
 			}
 		});
 	}
+
+	async relocateAllTenancies(propertyId: string): Promise<void> {
+		const $data = new FormData();
+		$data.append("cyemljNGM2MGRhNGRyeHB3Z2JqaHl6dD", Service.stringify(propertyId))
+
+		return await fetch(Service.toURL("o5YmBrbGJrbmJja2xxZWFtcm82ZGNmZT"), {
+			method: "post",
+			credentials: "include",
+			body: $data
+		}).then(res => res.json()).then(r => {
+			if ("error" in r) {
+				throw new Error(r.error);
+			}
+
+			if ("aborted" in r) {
+				throw new Error("request aborted by server");
+			}
+		});
+	}
 }
 
 export class PublicationService {

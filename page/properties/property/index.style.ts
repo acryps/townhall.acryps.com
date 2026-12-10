@@ -326,6 +326,11 @@ export const propertyStyle = () => child('ui-property',
 								inputStyle()
 							)
 						)
+						.attribute('ui-relocate-all',
+							buttonStyle(),
+
+							marginBottom(rem(1))
+						)
 				),
 
 				child('ui-offices',

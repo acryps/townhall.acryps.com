@@ -66,6 +66,18 @@ export class PropertyUsageTab extends Component {
 					</ui-dwelling>;
 				})}
 
+				{this.page.property.dwellings.some(dwelling => dwelling.tenants.some(tenant => !tenant.end)) && <ui-action ui-relocate-all ui-click={async () => {
+					if (!confirm('Relocate every tenancy out of this property into the closest vacant apartment elsewhere? This starts a background job and might take a while.')) {
+						return;
+					}
+
+					await new PropertyService().relocateAllTenancies(this.page.property.id);
+
+					alert('Relocation started in the background. Residents will move out as the job progresses.');
+				}}>
+					Relocate All
+				</ui-action>}
+
 				<ui-create>
 					<ui-hint>
 						Each dwelling can hold a family, which will automatically be spawned by the AI system.

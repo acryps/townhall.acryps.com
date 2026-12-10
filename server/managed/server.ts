@@ -126,6 +126,8 @@ import { PlotBoundarySummaryModel } from "././../areas/property/plot";
 import { Shape } from "././../../interface/shape";
 import { TradeManager } from "././../areas/trade/manager";
 import { PropertyValueator } from "././../areas/trade/valuation/property";
+import { Scheduler } from "././../scheduler";
+import { TenancyRelocationTask } from "././../areas/property/relocate-all";
 import { PropertyService } from "././../areas/property/service";
 import { Article } from "././database";
 import { ArticleImage } from "././database";
@@ -141,7 +143,6 @@ import { PublicationService } from "././../areas/publication/service";
 import { ChatManager } from "././../areas/resident/chat/manager";
 import { ChatInteractionViewModel } from "././../areas/resident/chat/interaction";
 import { ChatService } from "././../areas/resident/chat/service";
-import { Scheduler } from "././../scheduler";
 import { QueuedTaskViewModel } from "././../areas/scheduler/view";
 import { SchedulerService } from "././../areas/scheduler/service";
 import { Square } from "././database";
@@ -371,11 +372,15 @@ Inject.mappings = {
 	},
 	"PropertyService": {
 		objectConstructor: PropertyService,
-		parameters: ["DbContext","PropertyManager","TradeManager","LegalEntityManager"]
+		parameters: ["DbContext","PropertyManager","TradeManager","LegalEntityManager","Scheduler"]
 	},
 	"TradeManager": {
 		objectConstructor: TradeManager,
 		parameters: ["DbContext"]
+	},
+	"Scheduler": {
+		objectConstructor: Scheduler,
+		parameters: []
 	},
 	"PublicationService": {
 		objectConstructor: PublicationService,
@@ -392,10 +397,6 @@ Inject.mappings = {
 	"SchedulerService": {
 		objectConstructor: SchedulerService,
 		parameters: ["Scheduler"]
-	},
-	"Scheduler": {
-		objectConstructor: Scheduler,
-		parameters: []
 	},
 	"SquareService": {
 		objectConstructor: SquareService,
@@ -1649,6 +1650,17 @@ export class ManagedServer extends BaseServer {
 			(controller, params) => controller.relocateTenancyToProperty(
 				params["NycXF2aTJvZHdrZzZsM3llb2p3aXlzZG"],
 				params["VrM2ZvMmJ5YmR5ZWZ1aHNrbDJ0Yno5ND"]
+			)
+		);
+
+		this.expose(
+			"o5YmBrbGJrbmJja2xxZWFtcm82ZGNmZT",
+			{
+			"cyemljNGM2MGRhNGRyeHB3Z2JqaHl6dD": { type: "string", isArray: false, isOptional: false }
+			},
+			inject => inject.construct(PropertyService),
+			(controller, params) => controller.relocateAllTenancies(
+				params["cyemljNGM2MGRhNGRyeHB3Z2JqaHl6dD"]
 			)
 		);
 

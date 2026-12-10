@@ -11,13 +11,16 @@ import { PropertyManager } from "./manager";
 import { BoroughSummaryModel } from "../borough.summary";
 import { PropertyValueator } from "../trade/valuation/property";
 import { LegalEntityManager } from "../legal-entity/manager";
+import { Scheduler } from "../../scheduler";
+import { TenancyRelocationTask } from "./relocate-all";
 
 export class PropertyService extends Service {
 	constructor(
 		private database: DbContext,
 		private manager: PropertyManager,
 		private tradeManager: TradeManager,
-		private legalEntityManager: LegalEntityManager
+		private legalEntityManager: LegalEntityManager,
+		private scheduler: Scheduler
 	) {
 		super();
 	}
@@ -223,5 +226,9 @@ export class PropertyService extends Service {
 			resident.mainTenancyId = relocated.id;
 			await resident.update();
 		}
+	}
+
+	async relocateAllTenancies(propertyId: string) {
+		this.scheduler.register(new TenancyRelocationTask(this.database, propertyId));
 	}
 }

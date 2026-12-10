@@ -1,6 +1,5 @@
 import { Logger } from "@acryps/log";
 import { Filler, SerializedFillResult } from ".";
-import { calculateDanwinstonShapePath } from "../../../interface/line";
 import { PackedPoint, Point } from "../../../interface/point";
 import { DbContext, Street } from "../../managed/database";
 import { SquareFiller } from "./square";
@@ -12,7 +11,14 @@ export class StreetFiller extends Filler<Street> {
 	// streets are rendered 10x wider than their configured size
 	static widthScale = 10;
 
-	// squares take priority over streets - if a street passes through a square, the square wins
+	// a single full-width pass over every street (sorted densest/widest first) lets the first streets
+	// processed swallow all the space around thinner/lower priority ones before they get a turn, so
+	// those end up suffocated - almost nothing assigned. instead, every street first claims only its
+	// own width (pass 1), then subsequent passes let streets claim additional surrounding space (still
+	// by priority) at doubling distances, capped at 8x the width so this can't run away
+	static growthPasses = [1, 2, 4, 8];
+
+	// streets take priority over squares - if a street passes through a square, the square wins
 	after = [SquareFiller];
 
 	workerHandle = StreetFillWorkerHandle;
@@ -48,6 +54,9 @@ export class StreetFiller extends Filler<Street> {
 		return obstacles;
 	}
 
+	// priority order used both to sort streets within a pass, and to break ties between streets - the
+	// street size + name, exactly as requested: bigger streets claim space before smaller ones, ties
+	// broken alphabetically so ordering (and therefore the result) is stable between runs
 	rank(a: Street, b: Street) {
 		if (a.size == b.size) {
 			return a.name?.localeCompare(b.name);
@@ -57,20 +66,119 @@ export class StreetFiller extends Filler<Street> {
 	}
 
 	async fill(source: Street) {
-		const points = [];
 		const shape = Point.unpack((await source.activeRoute.fetch()).path);
-		const searchField = Point.searchMap(source.size * StreetFiller.widthScale);
 
-		for (let point of calculateDanwinstonShapePath(shape, false)) {
-			for (let offset of searchField) {
-				const target = point.add(offset);
-				const packed = target.pack();
+		return [...StreetFiller.buffer(shape, source.size * StreetFiller.widthScale).keys()];
+	}
 
-				points.push(packed);
+	// rasterizes a buffered line (every pixel within `width / 2` of the polyline) directly via scanline
+	// fill of the segment's own rectangle, instead of stamping a `width x width` square around every
+	// single pixel of the line (the old approach - cost grew with `pathLength * width^2`, which is what
+	// made this task take over an hour on long/wide streets). a square is also stamped on every vertex,
+	// so corners and endpoints aren't left with a thin notch where two segment rectangles meet at an angle
+	static buffer(shape: Point[], width: number) {
+		const halfWidth = width / 2;
+		const pixels = new Map<PackedPoint, Point>();
+
+		for (let vertex of shape) {
+			for (let [packed, point] of Point.fill(Point.bounding([vertex], halfWidth))) {
+				pixels.set(packed, point);
 			}
 		}
 
-		return points;
+		for (let index = 0; index < shape.length - 1; index++) {
+			const start = shape[index];
+			const end = shape[index + 1];
+
+			const dx = end.x - start.x;
+			const dy = end.y - start.y;
+			const length = Math.hypot(dx, dy);
+
+			// coincident points have no direction to offset perpendicular to - the vertex squares above already cover them
+			if (!length) {
+				continue;
+			}
+
+			const nx = -dy / length * halfWidth;
+			const ny = dx / length * halfWidth;
+
+			const quad = [
+				start.copy(nx, ny),
+				end.copy(nx, ny),
+				end.copy(-nx, -ny),
+				start.copy(-nx, -ny)
+			];
+
+			for (let [packed, point] of Point.fill(quad)) {
+				pixels.set(packed, point);
+			}
+		}
+
+		return pixels;
+	}
+
+	async update() {
+		const source = await this.fetch();
+		source.sort((a, b) => this.rank(a, b));
+
+		// true contains obstacles
+		const map = new Map<PackedPoint, Street | true>();
+
+		for (let obstacle of await this.obstacles()) {
+			for (let packed of Point.fill(obstacle).keys()) {
+				map.set(packed, true);
+			}
+		}
+
+		// resolve parents
+		for (let parent of this.after) {
+			const blocked = await parent.active.update();
+
+			for (let point of blocked.filled.keys()) {
+				map.set(point, true);
+			}
+		}
+
+		// fetch every street's path once up front - it's reused by every growth pass below
+		const shapes = new Map<Street, Point[]>();
+
+		for (let item of source) {
+			shapes.set(item, Point.unpack((await item.activeRoute.fetch()).path));
+		}
+
+		const boundaries = new Set<PackedPoint>();
+
+		for (let multiplier of StreetFiller.growthPasses) {
+			this.logger.log(`pass x${multiplier}`);
+
+			for (let item of source) {
+				const pixels = StreetFiller.buffer(shapes.get(item), item.size * StreetFiller.widthScale * multiplier);
+				let assigned = 0;
+
+				for (let [packed, point] of pixels) {
+					boundaries.add(packed);
+
+					if (!map.has(packed)) {
+						map.set(packed, item);
+						assigned++;
+					}
+				}
+
+				this.logger.log(`${item.name} x${multiplier} ${assigned.toLocaleString()}b²`);
+			}
+		}
+
+		// remove obstacles
+		for (let [point, value] of map) {
+			if (value === true) {
+				map.delete(point);
+			}
+		}
+
+		return {
+			filled: map as Map<PackedPoint, Street>,
+			boundaries: [...boundaries]
+		};
 	}
 }
 

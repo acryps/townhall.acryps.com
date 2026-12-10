@@ -5,7 +5,7 @@ import { WorkerDispatch, WorkerHandle } from "../../worker";
 import { Task } from "../../scheduler";
 
 export abstract class Filler<SourceType extends { name?: string }> extends Task {
-	private logger = new Logger(this.constructor.name);
+	protected logger = new Logger(this.constructor.name);
 
 	cached: {
 		filled: Map<PackedPoint, SourceType>,

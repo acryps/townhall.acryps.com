@@ -9,7 +9,7 @@ import { fetchActiveSquareShapes } from "./square";
 // those end up suffocated - almost nothing assigned. instead, every street first claims only its
 // own width (pass 1), then subsequent passes let streets claim additional surrounding space (still
 // by priority) at doubling distances, capped at 8x the width so this can't run away
-const growthPasses = [1, 2, 4, 8];
+const growthPasses = [1, 2, 4];
 const maxGrowth = growthPasses[growthPasses.length - 1];
 
 type StreetItem = {
@@ -26,6 +26,8 @@ const heapUsed = () => `${Math.round(process.memoryUsage().heapUsed / 1024 / 102
 // streets outrank water, but lose to squares - obstacles here are properties + the current square layer
 export async function runStreetPass(database: DbContext, logger: Logger, higherTierChanges: BoundingBox[]): Promise<BoundingBox[]> {
 	const start = Date.now();
+
+	logger.log('streets: starting, fetching archived-but-not-tombstoned streets');
 
 	// a street that was archived still has an `active_fill` pointing at the area it used to claim -
 	// free that area for everyone else (and stop tracking it) before looking at what's still active
@@ -47,21 +49,32 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		await street.update();
 	}
 
+	logger.log('streets: starting fetch of active streets');
+
 	const streets = await database.street
 		.where(street => street.deactivated == null)
 		.include(street => street.activeRoute)
 		.include(street => street.activeFill)
 		.toArray();
 
-	const properties = await fetchPropertyObstacles(database);
+	const properties = await fetchPropertyObstacles(database, logger);
 
-	logger.log(`streets: fetched ${streets.length} active, ${properties.length} properties, ${removed.length} just-archived, ${higherTierChanges.length} change area(s) from squares`);
+	logger.log(`streets: fetched ${streets.length} active, ${properties.length} properties, ${removed.length} just-archived, ${higherTierChanges.length} change area(s) from squares, starting staleness check`);
 
+	const itemsStart = Date.now();
 	const items: StreetItem[] = [];
 
 	for (let street of streets) {
+		const itemStart = Date.now();
+
 		const route = await street.activeRoute.fetch();
 		const activeFill = street.activeFillId ? await street.activeFill.fetch() : null;
+
+		const itemTime = Date.now() - itemStart;
+
+		if (itemTime > 200) {
+			logger.log(`! street ${label(street)}: staleness lookup took ${itemTime}ms`);
+		}
 
 		const path = Point.unpack(route.path);
 		const reach = boundsOfShape(path, street.size * maxGrowth / 2);
@@ -76,6 +89,8 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		items.push({ street, path, reach, activeFillCreated: activeFill?.created ?? null, ownChanged });
 	}
 
+	logger.log(`streets: built reach/staleness for ${items.length} items in ${Date.now() - itemsStart}ms`);
+
 	const externalChanges = [...removalChanges, ...higherTierChanges];
 
 	const seeds = items.filter(item =>
@@ -87,8 +102,11 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		logger.log(`street ${label(item.street)}: primary dirty (${reason})`);
 	}
 
+	const expandStart = Date.now();
 	const candidates = expandCandidates(items, seeds, externalChanges);
 	const pulledIn = candidates.size - seeds.length;
+
+	logger.log(`streets: same-tier expansion over ${items.length} items took ${Date.now() - expandStart}ms`);
 
 	logger.log(`streets: ${seeds.length} primary dirty, +${pulledIn} pulled in transitively (overlapping a dirty street) = ${candidates.size} candidates`);
 
@@ -101,9 +119,13 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 
 	logger.log(`streets: processing ${ranked.length} candidates in rank order: ${ranked.map(item => label(item.street)).join(', ')}`);
 
+	const obstacleStart = Date.now();
+
 	const blocked = new Map<PackedPoint, true>();
 	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
-	blockShapes(await fetchActiveSquareShapes(database), blocked);
+	blockShapes(await fetchActiveSquareShapes(database, logger), blocked);
+
+	logger.log(`streets: obstacle layer built in ${Date.now() - obstacleStart}ms (${blocked.size.toLocaleString()}b² blocked before any street claims anything)`);
 
 	// kept separate from `blocked` per street so every street gets credit for what it actually claims
 	// across all of its own growth passes, independent of processing order within a pass
@@ -114,12 +136,17 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 	}
 
 	for (let multiplier of growthPasses) {
+		const passStart = Date.now();
 		logger.log(`streets: growth pass x${multiplier}, heap ${heapUsed()}`);
 
 		for (let { street, path } of ranked) {
+			const itemStart = Date.now();
+
 			const baseWidth = street.size;
 			const width = baseWidth * multiplier;
 			const pixels = pixelsByStreet.get(street);
+
+			logger.log(`street ${label(street)} x${multiplier}: starting (width=${width}, ${path.length.toLocaleString()} vertices, ${blocked.size.toLocaleString()}b² already blocked)`);
 
 			let assigned = 0;
 
@@ -131,26 +158,52 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 				}
 			}, baseWidth);
 
-			logger.log(`street ${label(street)} x${multiplier}: +${assigned.toLocaleString()}b² (width=${width}, ${pixels.size.toLocaleString()}b² total so far)`);
+			const itemTime = Date.now() - itemStart;
+
+			logger.log(`street ${label(street)} x${multiplier}: +${assigned.toLocaleString()}b² in ${itemTime}ms (width=${width}, ${path.length.toLocaleString()} vertices, ${pixels.size.toLocaleString()}b² total so far)`);
+
+			if (itemTime > 1000) {
+				logger.log(`! street ${label(street)} x${multiplier}: took ${itemTime.toLocaleString()}ms - width=${width}, ${path.length.toLocaleString()} vertices, this is probably your slow one`);
+			}
 		}
+
+		logger.log(`streets: growth pass x${multiplier} done in ${(Date.now() - passStart).toLocaleString()}ms`);
 	}
 
 	const changed: BoundingBox[] = [];
 
 	for (let { street, reach } of ranked) {
-		const plots = toPlots(pixelsByStreet.get(street));
+		const itemStart = Date.now();
+		const pixels = pixelsByStreet.get(street);
+
+		logger.log(`street ${label(street)}: starting outline (${pixels.size.toLocaleString()}b² claimed)`);
+
+		const plots = toPlots(pixels);
+		const plottedAt = Date.now();
+		logger.log(`street ${label(street)}: outlined in ${plottedAt - itemStart}ms (${plots.length} plot(s)), starting current-version lookup`);
 
 		const current = street.activeFillId
 			? await database.filledStreetPlot.where(plot => plot.filledStreetId == street.activeFillId).toArray()
 			: [];
 
+		const comparedAt = Date.now();
+		logger.log(`street ${label(street)}: compared in ${comparedAt - plottedAt}ms (${current.length} current plot(s))`);
+
 		if (!samePlots(current, plots)) {
+			logger.log(`street ${label(street)}: starting persist (${plots.length} plot(s))`);
 			await persist(database, street, plots);
 			changed.push(reach);
 
-			logger.log(`street ${label(street)}: changed - ${pixelsByStreet.get(street).size.toLocaleString()}b² claimed across ${plots.length} plot(s), new version persisted`);
+			logger.log(`street ${label(street)}: changed - ${pixels.size.toLocaleString()}b² claimed across ${plots.length} plot(s), new version persisted`
+				+ ` [outline ${plottedAt - itemStart}ms, compare ${comparedAt - plottedAt}ms, persist ${Date.now() - comparedAt}ms]`);
 		} else {
-			logger.log(`street ${label(street)}: recomputed, unchanged - no new version`);
+			logger.log(`street ${label(street)}: recomputed, unchanged - no new version [outline ${plottedAt - itemStart}ms, compare ${comparedAt - plottedAt}ms]`);
+		}
+
+		const itemTotal = Date.now() - itemStart;
+
+		if (itemTotal > 1000) {
+			logger.log(`! street ${label(street)}: outline/persist took ${itemTotal.toLocaleString()}ms for ${pixels.size.toLocaleString()}b² across ${plots.length} plot(s)`);
 		}
 	}
 
@@ -216,7 +269,9 @@ function buffer(shape: Point[], width: number, onPixel: (packed: PackedPoint, po
 
 // the current street layer, as plain shapes - used by water as a higher-priority obstacle. read
 // straight from the just-committed `active_fill` rows, never recomputed
-export async function fetchActiveStreetShapes(database: DbContext): Promise<string[]> {
+export async function fetchActiveStreetShapes(database: DbContext, logger?: Logger): Promise<string[]> {
+	const start = Date.now();
+
 	const streets = await database.street
 		.where(street => street.deactivated == null)
 		.where(street => street.activeFillId != null)
@@ -225,10 +280,13 @@ export async function fetchActiveStreetShapes(database: DbContext): Promise<stri
 	const fillIds = streets.map(street => street.activeFillId);
 
 	if (!fillIds.length) {
+		logger?.log(`street layer: 0 active streets, nothing to block`);
 		return [];
 	}
 
 	const plots = await database.filledStreetPlot.where(plot => plot.filledStreetId.includedIn(fillIds)).toArray();
+
+	logger?.log(`street layer: ${streets.length} active streets, ${plots.length} plots fetched in ${Date.now() - start}ms`);
 
 	return plots.map(plot => plot.shape);
 }

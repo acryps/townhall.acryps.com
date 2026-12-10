@@ -94,11 +94,18 @@ export type PropertyObstacle = {
 
 // properties are a hard obstacle for every tier, and a property change is the one thing that can dirty
 // any of them directly - fetched once per run (metadata only, no pixel work) and reused by all three passes
-export async function fetchPropertyObstacles(database: DbContext): Promise<PropertyObstacle[]> {
+export async function fetchPropertyObstacles(database: DbContext, logger: Logger): Promise<PropertyObstacle[]> {
+	const start = Date.now();
+
+	logger.log('properties: starting fetch');
+
 	const properties = await database.property
 		.where(property => property.activePlotBoundaryId != null)
 		.include(property => property.activePlotBoundary)
 		.toArray();
+
+	const queried = Date.now();
+	logger.log(`properties: fetched ${properties.length} in ${queried - start}ms, starting bounds computation`);
 
 	const obstacles: PropertyObstacle[] = [];
 
@@ -113,6 +120,8 @@ export async function fetchPropertyObstacles(database: DbContext): Promise<Prope
 			changedAt
 		});
 	}
+
+	logger.log(`properties: ${properties.length} fetched in ${queried - start}ms, bounds computed in ${Date.now() - queried}ms`);
 
 	return obstacles;
 }

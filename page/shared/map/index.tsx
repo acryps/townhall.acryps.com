@@ -3,6 +3,7 @@ import { Point } from "../../../interface/point";
 import { MapLayer } from "./layer";
 import { labelX, labelY, mapOverdraw, mapPixelHeight, mapPixelWidth, mapPositionX, mapPositionY, mapSubpixelHeight, mapSubpixelWidth } from "./index.style";
 import { baseLayer } from "./layers";
+import { mapBaseTileGrid } from "../../../interface/tile";
 import { Label } from "./layer/label";
 import { BaseMapView } from "./views/base";
 import { MapHighlighterView } from "./views/highlight";
@@ -25,11 +26,16 @@ export class MapComponent extends Component {
 	// consistent no matter how wide the screen is, instead of the old behaviour where the maximum
 	// zoom-out level shrank the wider the viewport got
 	readonly minimumScale = 0.01;
-	readonly maximumScale = 4;
+	readonly maximumScale = 16;
 
 	// hard safety net on the actual rendered map-pixel resolution, independent of screen size -
 	// keeps the number of tiles loaded and pixels drawn bounded on very large / ultra-wide screens
-	readonly maximumResolution = 2500;
+	readonly maximumResolution = 10000;
+
+	// once zoomed out this far, a base map pixel already covers more than one screen pixel - past
+	// that point the low level of detail tile (which covers `mapBaseTileGrid` times the area at the
+	// same pixel resolution) looks identical, but costs far fewer tile fetches
+	readonly lodScale = mapBaseTileGrid;
 
 	width: number;
 	height: number;
@@ -285,7 +291,21 @@ export class MapComponent extends Component {
 		this.rootNode.style.setProperty(mapSubpixelHeight.propertyName, this.subpixelHeight.toString());
 
 		this.resize();
+		this.updateLevelOfDetail();
 		this.updateLayers();
+	}
+
+	// swaps layers for their level-of-detail counterpart (and back) as `scale` crosses `lodScale`
+	private updateLevelOfDetail() {
+		for (let index = 0; index < this.layers.length; index++) {
+			const layer = this.layers[index];
+
+			if (this.scale >= this.lodScale && layer.lod) {
+				this.layers[index] = layer.lod;
+			} else if (this.scale < this.lodScale && layer.detail) {
+				this.layers[index] = layer.detail;
+			}
+		}
 	}
 
 	// updates map content

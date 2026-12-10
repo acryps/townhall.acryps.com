@@ -15,6 +15,11 @@ export class MapLayer {
 	// opacity this layer is drawn at when composited onto the map (1 = fully opaque)
 	alpha = 1;
 
+	// coarser/finer counterpart covering the same content at a different level of detail - wired up
+	// via `withLOD()`, used by MapComponent to swap layers as the zoom level crosses the threshold
+	lod?: MapLayer;
+	detail?: MapLayer;
+
 	constructor(
 		protected source: (x: number, y: number) => Promise<CanvasImageSource>,
 		protected size: number,
@@ -23,6 +28,14 @@ export class MapLayer {
 	) {
 		this.canvas = new OffscreenCanvas(1, 1);
 		this.context = this.canvas.getContext('2d');
+	}
+
+	// registers `lod` as this layer's coarser, zoomed-out counterpart
+	withLOD(lod: MapLayer) {
+		this.lod = lod;
+		lod.detail = this;
+
+		return this;
 	}
 
 	reset() {

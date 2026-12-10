@@ -244,15 +244,25 @@ export class MapToolbarComponent extends Component {
 	}
 
 	toggleLayer(enable: MapLayer, disable?: MapLayer) {
-		if (this.parent.map.layers.includes(enable)) {
-			this.parent.map.layers.splice(this.parent.map.layers.indexOf(enable), 1, disable);
-		} else if (this.parent.map.layers.includes(disable)) {
-			this.parent.map.layers.splice(this.parent.map.layers.indexOf(disable), 1, enable);
+		const layers = this.parent.map.layers;
+
+		// `enable`/`disable` may currently be active as their low level of detail counterpart (e.g.
+		// while zoomed out) - match either variant, and swap in the other layer's matching variant,
+		// so toggling (e.g. day/night) doesn't drop the current level of detail
+		const variantOf = (layer: MapLayer, activeLike: MapLayer) => activeLike == layer.lod ? layer.lod : layer;
+
+		const activeEnable = layers.find(active => active == enable || active == enable.lod);
+		const activeDisable = disable && layers.find(active => active == disable || active == disable.lod);
+
+		if (activeEnable) {
+			layers.splice(layers.indexOf(activeEnable), 1, disable && variantOf(disable, activeEnable));
+		} else if (activeDisable) {
+			layers.splice(layers.indexOf(activeDisable), 1, variantOf(enable, activeDisable));
 		} else {
-			this.parent.map.layers.push(enable);
+			layers.push(enable);
 		}
 
-		this.parent.map.layers = this.parent.map.layers.filter(layer => layer);
+		this.parent.map.layers = layers.filter(layer => layer);
 		this.parent.map.updateLayers();
 	}
 

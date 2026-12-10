@@ -1,8 +1,16 @@
-import { mapBaseTileSize } from "../../../interface/tile";
+import { mapBaseBigTileSize, mapBaseTileSize } from "../../../interface/tile";
 import { MapLayer } from "./layer/index";
 
 export const baseLayer = MapLayer.fromTileSource((x, y) => `/tile/base/day/${x}/${y}`, mapBaseTileSize, 'source-over');
 export const nightLayer = MapLayer.fromTileSource((x, y) => `/tile/base/night/${x}/${y}`, mapBaseTileSize, 'source-over');
+
+// low level of detail counterparts - same content, downsampled onto a bigger area so zooming out
+// further doesn't require fetching more tiles (see MapComponent's level-of-detail threshold)
+export const baseLayerLOD = MapLayer.fromTileSource((x, y) => `/tile/base-lod/day/${x}/${y}`, mapBaseBigTileSize, 'source-over');
+export const nightLayerLOD = MapLayer.fromTileSource((x, y) => `/tile/base-lod/night/${x}/${y}`, mapBaseBigTileSize, 'source-over');
+
+baseLayer.withLOD(baseLayerLOD);
+nightLayer.withLOD(nightLayerLOD);
 
 export const timeMachineLayer = (date: Date) => MapLayer.fromTileSource((x, y) => `/tile/time-machine/${x}/${y}/${+date}`, 250, 'source-over');
 

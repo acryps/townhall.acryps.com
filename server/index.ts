@@ -86,6 +86,13 @@ export const port = +process.env.PORT || 7420;
 
 const logger = new Logger('server');
 
+// background tasks/workers are expected to fail in isolation (network errors, interpreter loop
+// protection, etc) - the `Scheduler` already catches rejections from `Task.run()`, but anything that
+// detaches a promise instead of awaiting it (or throws synchronously outside a promise) bypasses that
+// and would otherwise take down the entire server over one bad article/report. log and keep running
+process.on('uncaughtException', error => logger.error('uncaught exception', error));
+process.on('unhandledRejection', reason => logger.error('unhandled rejection', reason));
+
 logger.log('connect database');
 DbClient.connectedClient = new DbClient({ max: 8 });
 

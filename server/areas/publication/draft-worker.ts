@@ -1,3 +1,4 @@
+import { Logger } from "@acryps/log";
 import { DbContext } from "../../managed/database";
 import { Task } from "../../scheduler";
 import { ArticleDraftInterpreter } from "./draft-interpreter";
@@ -7,6 +8,8 @@ import { ArticleDraftInterpreter } from "./draft-interpreter";
 // generation off the request path means a server crash mid-generation simply leaves state for the
 // next tick to pick up, instead of stranding the article with no code left watching it
 export class ArticleDraftWorker extends Task {
+	private logger = new Logger('article-draft-worker');
+
 	// guards against re-dispatching an article that's still being worked on - interpret()/write()
 	// can easily take longer than this task's own interval
 	private working = new Set<string>();
@@ -56,6 +59,11 @@ export class ArticleDraftWorker extends Task {
 
 		console.log(`generating content for article ${articleId}`);
 
-		action().finally(() => this.working.delete(articleId));
+		// dispatched off the scheduler's own run() so it isn't bound by the task's interval - but that
+		// also means the scheduler's catch() never sees it, so a rejection here (eg. the interpreter's
+		// loop protection) has to be swallowed right here or it crashes the whole process
+		action()
+			.catch(error => this.logger.error(`failed generating content for article ${articleId}`, error))
+			.finally(() => this.working.delete(articleId));
 	}
 }

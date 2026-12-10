@@ -2,7 +2,7 @@ import { Canvas, Image, loadImage, Path2D } from "skia-canvas";
 import { DbContext, MapTile, MapType, MilitaryFacility } from "../managed/database";
 import { ManagedServer } from "../managed/server";
 import { MapImporter } from "./import";
-import { getTiles, mapBaseTileSize } from "../../interface/tile";
+import { getTiles, mapBaseBigTileSize, mapBaseTileSize } from "../../interface/tile";
 import { calculateDanwinstonShapePath } from "../../interface/line";
 import { PackedPoint, Point } from "../../interface/point";
 import { Logger } from "@acryps/log";
@@ -26,76 +26,46 @@ export class BaseTileServer {
 	) {
 		this.preloadMilitaryFacilities();
 
+		// full detail - one region per tile, 1:1
 		app.app.get('/tile/base/:type/:x/:y', async (request, response) => {
 			const type = request.params.type == 'day' ? MapType.overworld : MapType.night;
 
 			const x = +request.params.x;
 			const y = +request.params.y;
 
-			const image = await this.getTile(x, y, type);
+			const tile = await this.renderBaseTile(x, y, type, mapBaseTileSize);
 
-			if (!image) {
+			if (!tile) {
 				this.logger.warn(`no tile for ${x} ${y}`);
 
 				return response.status(404).end();
 			}
 
-			const canvas = new Canvas(mapBaseTileSize, mapBaseTileSize);
-			const context = canvas.getContext('2d');
-			context.drawImage(image, 0, 0);
+			response.contentType('image/png');
+			response.end(tile);
+		});
 
-			// blur military facilities
-			const militaryFacilities = await database.militaryFacility
-				.where(facility => facility.closed == null)
-				.toArray();
+		// low level of detail - stitches a `mapBaseTileGrid`x`mapBaseTileGrid` grid of regions, but
+		// downsamples them onto a single `mapBaseTileSize` tile instead of exporting the full
+		// `mapBaseBigTileSize` resolution - keeps the tile exactly as cheap as a regular one, so it's
+		// only worth fetching once the map is zoomed out past the point where the lost detail
+		// wouldn't be visible anyway (see MapComponent's level-of-detail threshold)
+		app.app.get('/tile/base-lod/:type/:x/:y', async (request, response) => {
+			const type = request.params.type == 'day' ? MapType.overworld : MapType.night;
 
-			for (let facility of militaryFacilities) {
-				let blurred = this.militaryFacilityCache[type].get(facility.id);
+			const x = +request.params.x;
+			const y = +request.params.y;
 
-				if (!blurred) {
-					this.logger.log(`blur facility ${facility.id} for ${x} ${y}`);
+			const tile = await this.renderBaseTile(x, y, type, mapBaseBigTileSize);
 
-					const property = await facility.property.fetch();
-					const boundary = await property.activePlotBoundary.fetch();
-					const plot = Point.unpack(boundary.shape);
+			if (!tile) {
+				this.logger.warn(`no lod tile for ${x} ${y}`);
 
-					blurred = await this.renderBlurredMilitaryFacility(facility, plot, type);
-					this.militaryFacilityCache[type].set(facility.id, blurred);
-
-					// refresh every day
-					setTimeout(() => this.militaryFacilityCache[type].delete(facility.id), 1000 * 60 * 60 * 24);
-				}
-
-				// create shape
-				for (let offset of [new Point(0, 0), new Point(0, 1), new Point(1, 0), new Point(1, 1)]) {
-					let path: Path2D;
-
-					for (let point of calculateDanwinstonShapePath(blurred.plot, true)) {
-						point = point.copy(-x * mapBaseTileSize + offset.x, -y * mapBaseTileSize + offset.y);
-
-						if (path) {
-							path.lineTo(point.x, point.y);
-						} else {
-							path = new Path2D();
-							path.moveTo(point.x, point.y);
-						}
-					}
-
-					context.save();
-
-					context.clip(path);
-					context.drawImage(
-						blurred.image,
-						blurred.left - x * mapBaseTileSize,
-						blurred.top - y * mapBaseTileSize
-					);
-
-					context.restore();
-				}
+				return response.status(404).end();
 			}
 
 			response.contentType('image/png');
-			response.end(await canvas.toBuffer('png'));
+			response.end(tile);
 		});
 
 		app.app.get('/map/area/:minX/:minY/:maxX/:maxY', async (request, response) => {
@@ -165,6 +135,99 @@ export class BaseTileServer {
 				this.militaryFacilityCache[type].set(facility.id, blurred);
 			}
 		}
+	}
+
+	// renders a base tile spanning `worldSize` map units (a multiple of `mapBaseTileSize`), always
+	// exported at a fixed `mapBaseTileSize` pixel resolution - for `worldSize` > `mapBaseTileSize`
+	// (the low level of detail tile) the underlying regions get downsampled onto that same
+	// resolution instead of fetching/drawing more pixels, so the tile stays equally cheap
+	async renderBaseTile(x: number, y: number, type: MapType, worldSize: number) {
+		const regionsPerSide = worldSize / mapBaseTileSize;
+		const scale = mapBaseTileSize / worldSize;
+
+		const canvas = new Canvas(mapBaseTileSize, mapBaseTileSize);
+		const context = canvas.getContext('2d');
+
+		let foundAnyRegion = false;
+
+		for (let regionOffsetX = 0; regionOffsetX < regionsPerSide; regionOffsetX++) {
+			for (let regionOffsetY = 0; regionOffsetY < regionsPerSide; regionOffsetY++) {
+				const regionX = x * regionsPerSide + regionOffsetX;
+				const regionY = y * regionsPerSide + regionOffsetY;
+
+				const image = await this.getTile(regionX, regionY, type);
+
+				if (image) {
+					foundAnyRegion = true;
+
+					context.drawImage(
+						image,
+						regionOffsetX * mapBaseTileSize * scale,
+						regionOffsetY * mapBaseTileSize * scale,
+						mapBaseTileSize * scale,
+						mapBaseTileSize * scale
+					);
+				}
+			}
+		}
+
+		if (!foundAnyRegion) {
+			return null;
+		}
+
+		// blur military facilities
+		const militaryFacilities = await this.database.militaryFacility
+			.where(facility => facility.closed == null)
+			.toArray();
+
+		for (let facility of militaryFacilities) {
+			let blurred = this.militaryFacilityCache[type as any].get(facility.id);
+
+			if (!blurred) {
+				this.logger.log(`blur facility ${facility.id} for ${x} ${y}`);
+
+				const property = await facility.property.fetch();
+				const boundary = await property.activePlotBoundary.fetch();
+				const plot = Point.unpack(boundary.shape);
+
+				blurred = await this.renderBlurredMilitaryFacility(facility, plot, type);
+				this.militaryFacilityCache[type as any].set(facility.id, blurred);
+
+				// refresh every day
+				setTimeout(() => this.militaryFacilityCache[type as any].delete(facility.id), 1000 * 60 * 60 * 24);
+			}
+
+			// create shape
+			for (let offset of [new Point(0, 0), new Point(0, 1), new Point(1, 0), new Point(1, 1)]) {
+				let path: Path2D;
+
+				for (let point of calculateDanwinstonShapePath(blurred.plot, true)) {
+					point = point.copy(-x * worldSize, -y * worldSize).scale(scale).add(offset);
+
+					if (path) {
+						path.lineTo(point.x, point.y);
+					} else {
+						path = new Path2D();
+						path.moveTo(point.x, point.y);
+					}
+				}
+
+				context.save();
+
+				context.clip(path);
+				context.drawImage(
+					blurred.image,
+					(blurred.left - x * worldSize) * scale,
+					(blurred.top - y * worldSize) * scale,
+					blurred.image.width * scale,
+					blurred.image.height * scale
+				);
+
+				context.restore();
+			}
+		}
+
+		return await canvas.toBuffer('png');
 	}
 
 	async getTile(regionX: number, regionY: number, type: MapType) {

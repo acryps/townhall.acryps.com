@@ -2,6 +2,11 @@ import { Point } from "./point";
 
 export const mapBaseTileSize = 250;
 
+// the base map layer is served in bigger tiles (a 4x4 grid of `mapBaseTileSize` regions stitched
+// together) so zooming out doesn't require fetching proportionally more individual tiles
+export const mapBaseTileGrid = 4;
+export const mapBaseBigTileSize = mapBaseTileSize * mapBaseTileGrid;
+
 export const getTiles = (center: Point, width: number, height: number, size: number) => {
 	const tiles: Point[] = [];
 

@@ -67,8 +67,11 @@ export class StreetFiller extends Filler<Street> {
 
 	async fill(source: Street) {
 		const shape = Point.unpack((await source.activeRoute.fetch()).path);
+		const pixels = new Map<PackedPoint, Point>();
 
-		return [...StreetFiller.buffer(shape, source.size * StreetFiller.widthScale).keys()];
+		StreetFiller.buffer(shape, source.size * StreetFiller.widthScale, (packed, point) => pixels.set(packed, point));
+
+		return [...pixels.keys()];
 	}
 
 	// rasterizes a buffered line (every pixel within `width / 2` of the polyline) directly via scanline
@@ -76,21 +79,25 @@ export class StreetFiller extends Filler<Street> {
 	// single pixel of the line (the old approach - cost grew with `pathLength * width^2`, which is what
 	// made this task take over an hour on long/wide streets).
 	//
+	// pixels are streamed one segment at a time via `onPixel` instead of being collected into one big
+	// per-street `Map` first - a long street at the widest (8x) pass can legitimately cover a huge area,
+	// and materializing that whole area as one object (then merging it into the shared map) held two
+	// full copies of it in memory at once. streaming keeps the peak footprint down to whatever one
+	// segment's own rectangle needs, which is what was running the worker out of memory
+	//
 	// a square is also stamped on every vertex, so corners and endpoints aren't left with a thin notch
 	// where two segment rectangles meet at an angle. that square's side is `capWidth` (defaulting to the
 	// full `width`) rather than always `width` - during the growth passes below, `width` is multiplied up
 	// to 8x to grow the street's claimed area outward, but the square scales with the *square* of its side,
-	// so stamping it at the full grown width on every vertex of a long/dense path is what was blowing the
-	// worker's heap (a street with many vertices and a 8x-grown width turns into millions of pixels, per
-	// vertex). the joint gap it closes is always small, so it never needs to grow past the base width
-	static buffer(shape: Point[], width: number, capWidth = width) {
+	// so stamping it at the full grown width on every vertex of a long/dense path would turn into millions
+	// of pixels per vertex. the joint gap it closes is always small, so it never needs to grow past the base width
+	static buffer(shape: Point[], width: number, onPixel: (packed: PackedPoint, point: Point) => void, capWidth = width) {
 		const halfWidth = width / 2;
 		const halfCapWidth = capWidth / 2;
-		const pixels = new Map<PackedPoint, Point>();
 
 		for (let vertex of shape) {
 			for (let [packed, point] of Point.fill(Point.bounding([vertex], halfCapWidth))) {
-				pixels.set(packed, point);
+				onPixel(packed, point);
 			}
 		}
 
@@ -118,11 +125,9 @@ export class StreetFiller extends Filler<Street> {
 			];
 
 			for (let [packed, point] of Point.fill(quad)) {
-				pixels.set(packed, point);
+				onPixel(packed, point);
 			}
 		}
-
-		return pixels;
 	}
 
 	async update() {
@@ -173,23 +178,28 @@ export class StreetFiller extends Filler<Street> {
 				const baseWidth = item.size * StreetFiller.widthScale;
 				const width = baseWidth * multiplier;
 
-				const pixels = StreetFiller.buffer(shape, width, baseWidth);
+				// logged before doing any work - if this item is what crashes the worker, the log still
+				// shows which street/pass/width was in flight instead of leaving a silent gap
+				this.logger.log(`${item.name} x${multiplier} starting, width=${width} vertices=${shape.length} heap=${heapUsed()}`);
+
+				let touched = 0;
 				let assigned = 0;
 
-				for (let [packed, point] of pixels) {
+				StreetFiller.buffer(shape, width, (packed) => {
+					touched++;
 					boundaries.add(packed);
 
 					if (!map.has(packed)) {
 						map.set(packed, item);
 						assigned++;
 					}
+				}, baseWidth);
+
+				if (touched > 1_000_000) {
+					this.logger.log(`! ${item.name} x${multiplier} touched an unusually large area: width=${width} vertices=${shape.length} touched=${touched.toLocaleString()}b²`);
 				}
 
-				if (pixels.size > 1_000_000) {
-					this.logger.log(`! ${item.name} x${multiplier} touched an unusually large area: width=${width} vertices=${shape.length} touched=${pixels.size.toLocaleString()}b²`);
-				}
-
-				this.logger.log(`${item.name} x${multiplier} width=${width} touched=${pixels.size.toLocaleString()}b² assigned=${assigned.toLocaleString()}b² heap=${heapUsed()}`);
+				this.logger.log(`${item.name} x${multiplier} done, touched=${touched.toLocaleString()}b² assigned=${assigned.toLocaleString()}b² heap=${heapUsed()}`);
 			}
 		}
 

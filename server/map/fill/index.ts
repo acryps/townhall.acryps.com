@@ -1,106 +1,228 @@
 import { Logger } from "@acryps/log";
-import { calcualteDanwinstonLine, calculateDanwinstonShapePath, drawDanwinstonLine } from "../../../interface/line";
 import { PackedPoint, Point } from "../../../interface/point";
 import { WorkerDispatch, WorkerHandle } from "../../worker";
 import { Task } from "../../scheduler";
+import { DbContext } from "../../managed/database";
+import { runSquarePass } from "./square";
+import { runStreetPass } from "./street";
+import { runWaterPass } from "./water";
 
-export abstract class Filler<SourceType extends { name?: string }> extends Task {
-	protected logger = new Logger(this.constructor.name);
+export type BoundingBox = {
+	minimumX: number,
+	minimumY: number,
+	maximumX: number,
+	maximumY: number
+};
 
-	cached: {
-		filled: Map<PackedPoint, SourceType>,
-		boundaries: PackedPoint[]
-	} = {
-		filled: new Map<PackedPoint, SourceType>,
-		boundaries: []
+export function boundsOfShape(points: Point[], growBy = 0): BoundingBox {
+	const bounds = Point.bounds(points, growBy);
+
+	return {
+		minimumX: bounds.x.min,
+		minimumY: bounds.y.min,
+		maximumX: bounds.x.max,
+		maximumY: bounds.y.max
 	};
+}
 
-	// removes anything filled by parents
-	after: { active: Filler<any> }[] = [];
+export function boundsOverlap(a: BoundingBox, b: BoundingBox) {
+	return a.minimumX <= b.maximumX && a.maximumX >= b.minimumX
+		&& a.minimumY <= b.maximumY && a.maximumY >= b.minimumY;
+}
 
-	usesWorker = true;
-
-	// the worker handle that computes this filler's shapes - see the `WorkerHandle` subclasses in the concrete fillers
-	abstract workerHandle: typeof WorkerHandle;
-
-	abstract fetch(): Promise<SourceType[]>;
-	abstract obstacles(): Promise<Point[][]>;
-	abstract rank(a: SourceType, b: SourceType): number;
-	abstract fill(source: SourceType): Promise<PackedPoint[]>;
-
-	async run() {
-		this.logger.log('fill');
-		this.cached = await dispatchFill(this.workerHandle);
-
-		return 1000 * 60 * 5;
+// a source item's rectangular reach overlaps a change if either the change happened after this item
+// was last filled, or a strictly-higher-priority tier changed somewhere within reach this run
+export function isDirty(reach: BoundingBox, activeFillCreated: Date | null, properties: PropertyObstacle[], higherTierChanges: BoundingBox[]) {
+	if (!activeFillCreated) {
+		return true;
 	}
 
-	async update() {
-		const source = await this.fetch();
-		source.sort((a, b) => this.rank(a, b));
+	for (let change of higherTierChanges) {
+		if (boundsOverlap(reach, change)) {
+			return true;
+		}
+	}
 
-		// true contains obstacles
-		const map = new Map<PackedPoint, SourceType | true>();
+	for (let property of properties) {
+		if (property.changedAt > activeFillCreated && boundsOverlap(reach, property.bounds)) {
+			return true;
+		}
+	}
 
-		for (let obstacle of await this.obstacles()) {
-			for (let packed of Point.fill(obstacle).keys()) {
-				map.set(packed, true);
+	return false;
+}
+
+// a changed item can affect a same-tier neighbor whose reach overlaps it, even if nothing about that
+// neighbor (or any property) changed on its own - and that neighbor's own reprocessing can in turn
+// affect a third one, and so on. this saturates: start from the items with a "primary" reason to be
+// dirty, then keep absorbing anything whose reach overlaps the growing change set until nothing new
+// is found. bounded by the number of items in the tier, and converges in a handful of passes in practice
+export function expandCandidates<T extends { reach: BoundingBox }>(items: T[], seeds: T[], externalChanges: BoundingBox[]): Set<T> {
+	const changeBounds = [...externalChanges];
+	const candidates = new Set<T>();
+
+	for (let item of seeds) {
+		candidates.add(item);
+		changeBounds.push(item.reach);
+	}
+
+	let growing = true;
+
+	while (growing) {
+		growing = false;
+
+		for (let item of items) {
+			if (!candidates.has(item) && changeBounds.some(bounds => boundsOverlap(item.reach, bounds))) {
+				candidates.add(item);
+				changeBounds.push(item.reach);
+				growing = true;
 			}
 		}
+	}
 
-		// resolve parents
-		for (let parent of this.after) {
-			const blocked = await parent.active.update();
+	return candidates;
+}
 
-			for (let point of blocked.filled.keys()) {
-				map.set(point, true);
-			}
+export type PropertyObstacle = {
+	shape: string,
+	bounds: BoundingBox,
+	active: boolean,
+
+	// the most recent moment this property could have started or stopped being an obstacle
+	changedAt: Date
+};
+
+// properties are a hard obstacle for every tier, and a property change is the one thing that can dirty
+// any of them directly - fetched once per run (metadata only, no pixel work) and reused by all three passes
+export async function fetchPropertyObstacles(database: DbContext): Promise<PropertyObstacle[]> {
+	const properties = await database.property
+		.where(property => property.activePlotBoundaryId != null)
+		.include(property => property.activePlotBoundary)
+		.toArray();
+
+	const obstacles: PropertyObstacle[] = [];
+
+	for (let property of properties) {
+		const boundary = await property.activePlotBoundary.fetch();
+		const changedAt = property.deactivated && property.deactivated > boundary.created ? property.deactivated : boundary.created;
+
+		obstacles.push({
+			shape: boundary.shape,
+			bounds: boundsOfShape(Point.unpack(boundary.shape)),
+			active: property.deactivated == null,
+			changedAt
+		});
+	}
+
+	return obstacles;
+}
+
+// marks every pixel of the given (already persisted) plot shapes as blocked - used to treat a
+// higher-priority tier's, or a higher-ranked same-tier peer's, current claimed area as an obstacle
+export function blockShapes(shapes: string[], into: Map<PackedPoint, true>) {
+	for (let shape of shapes) {
+		for (let packed of Point.fill(Point.unpack(shape)).keys()) {
+			into.set(packed, true);
 		}
-
-		// add items
-		const boundaries = [];
-
-		for (let item of source) {
-			const points = await this.fill(item);
-			let assigned = 0;
-
-			for (let point of points) {
-				boundaries.push(point);
-
-				if (!map.has(point)) {
-					map.set(point, item);
-					assigned++;
-				}
-			}
-
-			this.logger.log(`${item.name} ${assigned.toLocaleString()}b²`);
-		}
-
-		// remove obstacles
-		for (let [point, value] of map) {
-			if (value === true) {
-				map.delete(point);
-			}
-		}
-
-		return {
-			filled: map as Map<PackedPoint, SourceType>,
-			boundaries
-		};
 	}
 }
 
-// `Map`s can't cross the worker boundary (WorkerDispatch.serialize can't walk them), so `WorkerHandle`s return this shape instead
-export type SerializedFillResult<SourceType> = {
-	filled: [PackedPoint, SourceType][],
-	boundaries: PackedPoint[]
-};
+export type Plot = { shape: string, bounds: BoundingBox };
 
-export async function dispatchFill<SourceType>(handle: typeof WorkerHandle) {
-	const result = await WorkerDispatch.dispatch<SerializedFillResult<SourceType>>(handle);
+// groups a fill's pixels into its disconnected parts and reduces each to its outline + bounds -
+// storing every pixel would be enormous, the outline is all `Point.fill` needs to recreate it later
+export function toPlots(pixels: Map<PackedPoint, Point>): Plot[] {
+	return Point.groupShapes(pixels)
+		.map(shape => Point.outline(shape))
+		.filter(outline => outline.length >= 3)
+		.map(outline => ({
+			shape: Point.pack(outline),
+			bounds: boundsOfShape(outline)
+		}));
+}
 
-	return {
-		filled: new Map(result.filled),
-		boundaries: result.boundaries
-	};
+// order-independent comparison of two plot sets - used to decide whether a freshly recomputed fill
+// actually differs from what's currently persisted, so an unchanged recompute never writes a new version
+export function samePlots(current: { shape: string }[], next: Plot[]) {
+	if (current.length != next.length) {
+		return false;
+	}
+
+	const a = current.map(plot => plot.shape).sort();
+	const b = next.map(plot => plot.shape).sort();
+
+	return a.every((shape, index) => shape == b[index]);
+}
+
+// rasterizes a set of (item, shape) plots into a shared pixel map - used both by the tile server
+// (reading straight from postgres, no process cache) and could be reused anywhere else that needs
+// "what currently covers this area" without caring about history
+export function fillPlotsInto<T>(plots: { item: T, shape: string }[], into: Map<PackedPoint, T>) {
+	for (let plot of plots) {
+		for (let packed of Point.fill(Point.unpack(plot.shape)).keys()) {
+			into.set(packed, plot.item);
+		}
+	}
+}
+
+export class FillerTask extends Task {
+	static active: FillerTask;
+
+	usesWorker = true;
+
+	// refilled on a change basis, not a time basis - idle until poked
+	nextRunAt = Infinity;
+
+	// how long to wait for changes to settle before refilling, reset on every `poke` call
+	static readonly debounce = 1000 * 30;
+
+	// an upper bound on that debounce, so a steady stream of changes can't delay a refill forever
+	static readonly backstop = 1000 * 60 * 5;
+
+	private debounceAt: number = null;
+	private backstopAt: number = null;
+
+	private logger = new Logger('filler');
+
+	constructor(
+		private database: DbContext
+	) {
+		super();
+	}
+
+	// call whenever a property, street, square or water body change is suspected - this is a pure
+	// wake-up signal, the task figures out on its own (next time it runs) exactly what's dirty. the
+	// same call also covers the very first run after the migration (nothing has an `active_fill` yet,
+	// so everything looks dirty) and catching up on anything that changed while the server was down
+	poke() {
+		const now = Date.now();
+
+		this.debounceAt = now + FillerTask.debounce;
+		this.backstopAt ??= now + FillerTask.backstop;
+
+		this.nextRunAt = Math.min(this.nextRunAt, this.debounceAt, this.backstopAt);
+		this.scheduler?.notify();
+	}
+
+	async run() {
+		this.debounceAt = null;
+		this.backstopAt = null;
+
+		this.logger.log('fill');
+		await WorkerDispatch.dispatch(FillerWorkerHandle);
+
+		// idle until the next `poke`
+		return Infinity;
+	}
+}
+
+export class FillerWorkerHandle extends WorkerHandle {
+	static async dispatch(logger: Logger, database: DbContext) {
+		// squares outrank everything, then streets, then water - each pass only ever looks at its own
+		// tier plus properties plus strictly-higher tiers, so dirtiness only ever flows this direction
+		// and three ordered passes are guaranteed to reach a fixed point
+		const squareChanges = await runSquarePass(database, logger);
+		const streetChanges = await runStreetPass(database, logger, squareChanges);
+		await runWaterPass(database, logger, [...squareChanges, ...streetChanges]);
+	}
 }

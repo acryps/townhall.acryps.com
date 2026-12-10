@@ -1,17 +1,37 @@
 
 import { Canvas, CanvasRenderingContext2D, FontLibrary, loadImage } from "skia-canvas";
 import { BoundingBox, Point } from "../../../interface/point";
-import { DbContext, MapType, Square, Street, WaterBody } from "../../managed/database";
+import { DbContext, MapType } from "../../managed/database";
 import { getTiles, mapBaseTileSize } from "../../../interface/tile";
 import { calculateDanwinstonShapePath, drawDanwinstonLine } from "../../../interface/line";
 import { ManagedServer } from "../../managed/server";
 import { BoroughSummaryModel } from "../../areas/borough.summary";
 import { Logger } from "@acryps/log";
-import { dispatchFill } from "../fill";
-import { StreetFillWorkerHandle } from "../fill/street";
-import { WaterBodyFillWorkerHandle } from "../fill/water";
-import { SquareFillWorkerHandle } from "../fill/square";
 import { join } from "path";
+import { fetchActiveSquarePlots } from "../fill/square";
+import { fetchActiveStreetPlots } from "../fill/street";
+import { fetchActiveWaterBodyPlots } from "../fill/water";
+
+// groups (item, shape) plots back up into one pixel map per item - the planning map draws and
+// labels each item individually, same shape the old in-memory fill result used to come in
+function groupPlotsByItem<T>(plots: { item: T, shape: string }[]): Map<T, Map<string, Point>> {
+	const byItem = new Map<T, Map<string, Point>>();
+
+	for (let plot of plots) {
+		let pixels = byItem.get(plot.item);
+
+		if (!pixels) {
+			pixels = new Map();
+			byItem.set(plot.item, pixels);
+		}
+
+		for (let [packed, point] of Point.fill(Point.unpack(plot.shape))) {
+			pixels.set(packed, point);
+		}
+	}
+
+	return byItem;
+}
 
 interface PlanningMapTheme {
 	tag: string;
@@ -131,19 +151,20 @@ export class PlanningMapGenerator {
 			return filled;
 		}
 
+		// reads straight from postgres, scoped to this tile's area - no process-local cache, and no
+		// longer triggers a fresh recompute of the whole map on every request
+		const area = {
+			minimumX: topLeft.x,
+			minimumY: topLeft.y,
+			maximumX: topLeft.x + mapBaseTileSize - 1,
+			maximumY: topLeft.y + mapBaseTileSize - 1
+		};
+
 		// draw squares (take priority over streets and water)
 		logger.log('render squares');
-		const filledSquares = await dispatchFill<Square>(SquareFillWorkerHandle);
+		const squareBoundaries = groupPlotsByItem(await fetchActiveSquarePlots(this.database, area));
 
-		for (let square of new Set(filledSquares.filled.values())) {
-			const boundary = new Map<string, Point>();
-
-			for (let [point, source] of filledSquares.filled) {
-				if (source == square) {
-					boundary.set(point, Point.unpackSingle(point));
-				}
-			}
-
+		for (let [square, boundary] of squareBoundaries) {
 			use(boundary);
 			this.fill(boundary, topLeft, context, theme.square.fill, theme.square.stroke, this.plotWidth);
 			this.labelFilledShape(boundary, topLeft, labelContext, theme.square.label, square.name);
@@ -151,17 +172,9 @@ export class PlanningMapGenerator {
 
 		// draw roads
 		logger.log('render streets');
-		const filledStreets = await dispatchFill<Street>(StreetFillWorkerHandle);
+		const streetBoundaries = groupPlotsByItem(await fetchActiveStreetPlots(this.database, area));
 
-		for (let street of new Set(filledStreets.filled.values())) {
-			const boundary = new Map<string, Point>();
-
-			for (let [point, source] of filledStreets.filled) {
-				if (source == street) {
-					boundary.set(point, Point.unpackSingle(point));
-				}
-			}
-
+		for (let [street, boundary] of streetBoundaries) {
 			use(boundary);
 			this.fill(boundary, topLeft, context, theme.street.fill, theme.street.stroke, this.plotWidth);
 
@@ -183,17 +196,9 @@ export class PlanningMapGenerator {
 
 		// draw water
 		logger.log('render water bodies');
-		const filledWaterBodies = await dispatchFill<WaterBody>(WaterBodyFillWorkerHandle);
+		const waterBodyBoundaries = groupPlotsByItem(await fetchActiveWaterBodyPlots(this.database, area));
 
-		for (let waterBody of new Set(filledWaterBodies.filled.values())) {
-			const boundary = new Map<string, Point>();
-
-			for (let [point, source] of filledWaterBodies.filled) {
-				if (source == waterBody) {
-					boundary.set(point, Point.unpackSingle(point));
-				}
-			}
-
+		for (let [, boundary] of waterBodyBoundaries) {
 			use(boundary);
 			this.fill(boundary, topLeft, context, theme.waterBody.fill, theme.waterBody.stroke, this.plotWidth);
 		}

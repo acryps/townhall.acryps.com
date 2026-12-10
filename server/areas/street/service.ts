@@ -3,6 +3,7 @@ import { DbContext, PlotBoundary, Street, StreetRoute } from "../../managed/data
 import { StreetViewModel } from "../street.view";
 import { Point } from "../../../interface/point";
 import { PlotBoundaryShapeModel } from "../property/plot";
+import { FillerTask } from "../../map/fill";
 
 export class StreetService extends Service {
 	constructor(
@@ -60,6 +61,8 @@ export class StreetService extends Service {
 		street.activeRoute = route;
 		await street.update();
 
+		FillerTask.active?.poke();
+
 		return street.id;
 	}
 
@@ -90,8 +93,12 @@ export class StreetService extends Service {
 	async setWidth(id: string, width: number) {
 		const street = await this.database.street.find(id);
 		street.size = width;
+		// `size` changing doesn't create a new route version - this is the filler's only signal that it did
+		street.updated = new Date();
 
 		await street.update();
+
+		FillerTask.active?.poke();
 	}
 
 	async editRoute(id: string, path: string) {
@@ -106,6 +113,8 @@ export class StreetService extends Service {
 
 		street.activeRoute = route;
 		await street.update();
+
+		FillerTask.active?.poke();
 	}
 
 	async archive(id: string) {
@@ -113,5 +122,7 @@ export class StreetService extends Service {
 		street.deactivated = new Date();
 
 		await street.update();
+
+		FillerTask.active?.poke();
 	}
 }

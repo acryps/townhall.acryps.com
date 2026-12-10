@@ -1,82 +1,157 @@
 import { Logger } from "@acryps/log";
-import { Filler, SerializedFillResult } from ".";
+import { BoundingBox, blockShapes, boundsOfShape, expandCandidates, fetchPropertyObstacles, isDirty, samePlots, toPlots } from ".";
 import { PackedPoint, Point } from "../../../interface/point";
-import { DbContext, Street, WaterBody } from "../../managed/database";
-import { StreetFiller } from "./street";
-import { SquareFiller } from "./square";
-import { WorkerHandle } from "../../worker";
+import { DbContext, FilledWaterBody, FilledWaterBodyPlot, WaterBody, WaterBodyArea } from "../../managed/database";
+import { fetchActiveSquareShapes } from "./square";
+import { fetchActiveStreetShapes } from "./street";
 
-export class WaterBodyFiller extends Filler<WaterBody> {
-	static active: WaterBodyFiller;
+type WaterBodyItem = {
+	waterBody: WaterBody,
+	areas: WaterBodyArea[],
+	reach: BoundingBox,
+	activeFillCreated: Date | null,
+	ownChanged: boolean
+};
 
-	// streets and squares both take priority over water
-	after = [StreetFiller, SquareFiller];
+// water loses to both squares and streets - obstacles here are properties + the current square layer
+// + the current street layer. water bodies don't have a `deactivated` flag (only their areas do), so
+// there's no removal/tombstone step here - an area being archived is just a normal "own change"
+export async function runWaterPass(database: DbContext, logger: Logger, higherTierChanges: BoundingBox[]): Promise<BoundingBox[]> {
+	const waterBodies = await database.waterBody.toArray();
+	const properties = await fetchPropertyObstacles(database);
 
-	workerHandle = WaterBodyFillWorkerHandle;
+	const items: WaterBodyItem[] = [];
 
-	constructor(
-		private database: DbContext
-	) {
-		super();
-	}
+	for (let waterBody of waterBodies) {
+		const areas = await waterBody.areas.toArray();
+		const activeFill = waterBody.activeFillId ? await waterBody.activeFill.fetch() : null;
 
-	async fetch() {
-		return await this.database.waterBody
-			.include(water => water.areas)
-			.toArray();
-	}
+		// reach covers every area, even just-archived ones - an area that was just removed still
+		// needs to be considered "this body's territory" for one more pass, so neighbors reconsider it
+		const reach = areas
+			.map(area => boundsOfShape(Point.unpack(area.shape)))
+			.reduce((a, b) => a ? unionBounds(a, b) : b, null as BoundingBox);
 
-	async obstacles() {
-		const properties = await this.database.property
-			.where(street => street.deactivated == null)
-			.where(property => property.activePlotBoundaryId != null)
-			.include(street => street.activePlotBoundary)
-			.toArray();
+		const ownChanged = activeFill != null && areas.some(area =>
+			area.created > activeFill.created || (area.archived && area.archived > activeFill.created)
+		);
 
-		const obstacles: Point[][] = [];
-
-		for (let property of properties) {
-			const activeBoundary = await property.activePlotBoundary.fetch();
-
-			obstacles.push(Point.unpack(activeBoundary.shape));
+		if (!reach) {
+			continue;
 		}
 
-		return obstacles;
+		items.push({ waterBody, areas, reach, activeFillCreated: activeFill?.created ?? null, ownChanged });
 	}
 
-	rank(a: WaterBody, b: WaterBody) {
-		return a.name?.localeCompare(b.name);
+	const seeds = items.filter(item =>
+		item.ownChanged || isDirty(item.reach, item.activeFillCreated, properties, higherTierChanges)
+	);
+
+	const candidates = expandCandidates(items, seeds, higherTierChanges);
+
+	if (!candidates.size) {
+		logger.log('water bodies: nothing dirty');
+		return [];
 	}
 
-	async fill(source: WaterBody) {
-		const points = [];
-		const areas = await source.areas
-			.where(area => area.archived == null)
-			.toArray();
+	const ranked = [...candidates].sort((a, b) => a.waterBody.name?.localeCompare(b.waterBody.name));
+
+	const blocked = new Map<PackedPoint, true>();
+	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
+	blockShapes(await fetchActiveSquareShapes(database), blocked);
+	blockShapes(await fetchActiveStreetShapes(database), blocked);
+
+	const changed: BoundingBox[] = [];
+
+	for (let { waterBody, areas, reach } of ranked) {
+		const pixels = new Map<PackedPoint, Point>();
 
 		for (let area of areas) {
-			const shape = Point.fill(Point.unpack(area.shape));
+			if (area.archived) {
+				continue;
+			}
 
-			for (let point of shape.keys()) {
-				points.push(point);
+			for (let [packed, point] of Point.fill(Point.unpack(area.shape))) {
+				if (!blocked.has(packed)) {
+					pixels.set(packed, point);
+				}
 			}
 		}
 
-		return points;
+		for (let packed of pixels.keys()) {
+			blocked.set(packed, true);
+		}
+
+		const plots = toPlots(pixels);
+
+		const current = waterBody.activeFillId
+			? await database.filledWaterBodyPlot.where(plot => plot.filledWaterBodyId == waterBody.activeFillId).toArray()
+			: [];
+
+		if (!samePlots(current, plots)) {
+			await persist(database, waterBody, plots);
+			changed.push(reach);
+		}
 	}
+
+	logger.log(`water bodies: ${candidates.size} candidates, ${changed.length} changed`);
+
+	return changed;
 }
 
-export class WaterBodyFillWorkerHandle extends WorkerHandle {
-	static async dispatch(logger: Logger, database: DbContext): Promise<SerializedFillResult<WaterBody>> {
-		SquareFiller.active ??= new SquareFiller(database);
-		StreetFiller.active ??= new StreetFiller(database);
-		WaterBodyFiller.active ??= new WaterBodyFiller(database);
+// current water layer, scoped to one area and paired with the owning WaterBody - used by the tile
+// server, which only ever needs one tile's worth of plots, not the whole map
+export async function fetchActiveWaterBodyPlots(database: DbContext, area: BoundingBox): Promise<{ item: WaterBody, shape: string }[]> {
+	const waterBodies = await database.waterBody
+		.where(waterBody => waterBody.activeFillId != null)
+		.toArray();
 
-		const result = await WaterBodyFiller.active.update();
+	const byWaterBodyFillId = new Map(waterBodies.map(waterBody => [waterBody.activeFillId, waterBody]));
+	const fillIds = [...byWaterBodyFillId.keys()];
 
-		return {
-			filled: [...result.filled],
-			boundaries: result.boundaries
-		};
+	if (!fillIds.length) {
+		return [];
 	}
+
+	const plots = await database.filledWaterBodyPlot
+		.where(plot => plot.filledWaterBodyId.includedIn(fillIds))
+		.where(plot => plot.maximumX >= area.minimumX)
+		.where(plot => plot.minimumX <= area.maximumX)
+		.where(plot => plot.maximumY >= area.minimumY)
+		.where(plot => plot.minimumY <= area.maximumY)
+		.toArray();
+
+	return plots.map(plot => ({ item: byWaterBodyFillId.get(plot.filledWaterBodyId), shape: plot.shape }));
+}
+
+function unionBounds(a: BoundingBox, b: BoundingBox): BoundingBox {
+	return {
+		minimumX: Math.min(a.minimumX, b.minimumX),
+		minimumY: Math.min(a.minimumY, b.minimumY),
+		maximumX: Math.max(a.maximumX, b.maximumX),
+		maximumY: Math.max(a.maximumY, b.maximumY)
+	};
+}
+
+async function persist(database: DbContext, waterBody: WaterBody, plots: { shape: string, bounds: BoundingBox }[]) {
+	const fill = new FilledWaterBody();
+	fill.created = new Date();
+	fill.waterBody = waterBody;
+
+	await fill.create();
+
+	await Promise.all(plots.map(plot => {
+		const row = new FilledWaterBodyPlot();
+		row.filledWaterBody = fill;
+		row.shape = plot.shape;
+		row.minimumX = plot.bounds.minimumX;
+		row.minimumY = plot.bounds.minimumY;
+		row.maximumX = plot.bounds.maximumX;
+		row.maximumY = plot.bounds.maximumY;
+
+		return row.create();
+	}));
+
+	waterBody.activeFill = fill;
+	await waterBody.update();
 }

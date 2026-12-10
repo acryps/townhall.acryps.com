@@ -2,9 +2,10 @@ import { BoroughMetricTracker } from ".";
 import { MetricTracker } from "..";
 import { PackedPoint, Point } from "../../../../../interface/point";
 import { Borough, DbContext } from "../../../../managed/database";
-import { SquareFiller } from "../../../../map/fill/square";
-import { StreetFiller } from "../../../../map/fill/street";
-import { WaterBodyFiller } from "../../../../map/fill/water";
+import { boundsOfShape, fillPlotsInto } from "../../../../map/fill";
+import { fetchActiveSquarePlots } from "../../../../map/fill/square";
+import { fetchActiveStreetPlots } from "../../../../map/fill/street";
+import { fetchActiveWaterBodyPlots } from "../../../../map/fill/water";
 
 export class BoroughAllocatedAreaMetric extends BoroughMetricTracker {
 	constructor(
@@ -21,7 +22,9 @@ export class BoroughAllocatedAreaMetric extends BoroughMetricTracker {
 
 	async fetch() {
 		const boundary = await this.borough.activeBoundary.fetch();
-		const boundaryPixels = Point.fill(Point.unpack(boundary.shape));
+		const shape = Point.unpack(boundary.shape);
+		const boundaryPixels = Point.fill(shape);
+		const area = boundsOfShape(shape);
 
 		const plots = await this.database.plotBoundary
 			.where(plot => plot.property.deactivated == null)
@@ -36,19 +39,18 @@ export class BoroughAllocatedAreaMetric extends BoroughMetricTracker {
 			}
 		}
 
-		// fillers compute lazily & cache on the class - make sure they exist in this worker thread
-		SquareFiller.active ??= new SquareFiller(this.database);
-		StreetFiller.active ??= new StreetFiller(this.database);
-		WaterBodyFiller.active ??= new WaterBodyFiller(this.database);
+		// reads the current fill straight from postgres, scoped to the borough's own area - no
+		// process-local cache, so this always reflects whatever every replica is serving right now
+		const covered = new Map<PackedPoint, unknown>();
 
-		const squares = (await SquareFiller.active.update()).filled;
-		const streets = (await StreetFiller.active.update()).filled;
-		const waterBodies = (await WaterBodyFiller.active.update()).filled;
+		fillPlotsInto(await fetchActiveSquarePlots(this.database, area), covered);
+		fillPlotsInto(await fetchActiveStreetPlots(this.database, area), covered);
+		fillPlotsInto(await fetchActiveWaterBodyPlots(this.database, area), covered);
 
 		let allocated = 0;
 
 		for (let packed of boundaryPixels.keys()) {
-			if (propertyPixels.has(packed) || streets.has(packed) || squares.has(packed) || waterBodies.has(packed)) {
+			if (propertyPixels.has(packed) || covered.has(packed)) {
 				allocated++;
 			}
 		}

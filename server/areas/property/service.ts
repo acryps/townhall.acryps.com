@@ -13,6 +13,7 @@ import { PropertyValueator } from "../trade/valuation/property";
 import { LegalEntityManager } from "../legal-entity/manager";
 import { Scheduler } from "../../scheduler";
 import { TenancyRelocationTask } from "./relocate-all";
+import { FillerTask } from "../../map/fill";
 
 export class PropertyService extends Service {
 	constructor(
@@ -178,6 +179,8 @@ export class PropertyService extends Service {
 
 		property.activePlotBoundary = plotBoundary;
 		await property.update();
+
+		FillerTask.active?.poke();
 
 		return new PlotBoundarySummaryModel(plotBoundary);
 	}

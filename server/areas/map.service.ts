@@ -12,6 +12,7 @@ import { WaterBodyViewModel } from "./water-body.view";
 import { Point } from "../../interface/point";
 import { PropertyManager } from "./property/manager";
 import { mapBaseTileSize } from "../../interface/tile";
+import { FillerTask } from "../map/fill";
 
 export class MapService extends Service {
 	constructor(
@@ -120,6 +121,8 @@ export class MapService extends Service {
 		property.activePlotBoundary = plot;
 		await property.update();
 
+		FillerTask.active?.poke();
+
 		return property.id;
 	}
 
@@ -134,18 +137,24 @@ export class MapService extends Service {
 		const street = await streetViewModel.toModel();
 
 		await street.create();
+
+		FillerTask.active?.poke();
 	}
 
 	async createWaterBody(waterBodyViewModel: WaterBodyViewModel) {
 		const waterBody = await waterBodyViewModel.toModel();
 
 		await waterBody.create();
+
+		FillerTask.active?.poke();
 	}
 
 	async saveProperty(propertyViewModel: PropertyViewModel) {
 		const property = await propertyViewModel.toModel();
 
 		await property.update();
+
+		FillerTask.active?.poke();
 	}
 
 	async archiveProperty(propertyViewModel: PropertyViewModel) {
@@ -170,5 +179,7 @@ export class MapService extends Service {
 		}
 
 		await property.update();
+
+		FillerTask.active?.poke();
 	}
 }

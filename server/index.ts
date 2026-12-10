@@ -21,7 +21,7 @@ import { ImpressionImageInterface } from "./areas/impressions/interface";
 import { StreetTileServer } from "./map/layers/filled/street";
 import { Annotator } from "./annotate";
 import { PlotterInterface } from "./plot/interface";
-import { StreetFiller } from "./map/fill/street";
+import { FillerTask } from "./map/fill";
 import { LegalEntityReferenceCounter } from "./areas/legal-entity/reference-counter";
 import { PropertyValueTileServer, PropertyValueIndexTask } from "./map/layers/heatmap/gradiant/property-value";
 import { PropertyOwnershipTileServer } from "./map/layers/shape/propety-ownership";
@@ -53,8 +53,6 @@ import { TrafficTileServer } from "./map/layers/shape/train/traffic";
 import { Shape } from "../interface/shape";
 import { MinimapGenerator } from "./map/minimap";
 import { WaterBodyTileServer } from "./map/layers/filled/water";
-import { WaterBodyFiller } from "./map/fill/water";
-import { SquareFiller } from "./map/fill/square";
 import { MarketTracker } from "./market/tracker";
 import { Logger } from "@acryps/log";
 import { ResidentAssessor } from "./life/assess";
@@ -186,17 +184,20 @@ DbClient.connectedClient.connect().then(async () => {
 
 	scheduler.register(new ResidentFigureAssignmentTask(database, life), assignMissingFigures);
 
-	SquareFiller.active = scheduler.register(new SquareFiller(database));
-	StreetFiller.active = scheduler.register(new StreetFiller(database));
-	WaterBodyFiller.active = scheduler.register(new WaterBodyFiller(database));
+	FillerTask.active = scheduler.register(new FillerTask(database));
+
+	// the task figures out on its own what's actually dirty - this single poke covers the very first
+	// run after the migration (nothing has an `active_fill` yet), and catches up on anything that
+	// changed while the server was down
+	FillerTask.active.poke();
 
 	scheduler.register(new PropertyValueIndexTask(new PropertyValueTileServer(app)));
 
 	new BaseTileServer(app, database);
 	new TimeMachineTileServer(app, database);
 	new PropertyTileServer(app, database);
-	new StreetTileServer(app);
-	new WaterBodyTileServer(app);
+	new StreetTileServer(app, database);
+	new WaterBodyTileServer(app, database);
 	new BoroughTileServer(app, database);
 	new PropertyUsageTileServer(app, database);
 	new PropertyOwnershipTileServer(app, database);

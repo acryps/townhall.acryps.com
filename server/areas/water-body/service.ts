@@ -2,6 +2,7 @@ import { Service } from "vlserver";
 import { DbContext, WaterBody, WaterBodyArea } from "../../managed/database";
 import { Point } from "../../../interface/point";
 import { WaterBodyViewModel } from "../water-body.view";
+import { FillerTask } from "../../map/fill";
 
 export class WaterBodyService extends Service {
 	constructor(
@@ -39,9 +40,12 @@ export class WaterBodyService extends Service {
 
 		const area = new WaterBodyArea();
 		area.shape = Point.pack(Point.unpack(shape));
+		area.created = new Date();
 		area.waterBody = water;
 
 		await area.create();
+
+		FillerTask.active?.poke();
 
 		return water.tag;
 	}
@@ -49,9 +53,12 @@ export class WaterBodyService extends Service {
 	async addArea(id: string, shape: string) {
 		const area = new WaterBodyArea();
 		area.shape = Point.pack(Point.unpack(shape));
+		area.created = new Date();
 		area.waterBodyId = id;
 
 		await area.create();
+
+		FillerTask.active?.poke();
 	}
 
 	async rename(id: string, name: string) {
@@ -66,6 +73,8 @@ export class WaterBodyService extends Service {
 		area.archived = new Date();
 
 		await area.update();
+
+		FillerTask.active?.poke();
 	}
 
 	async unarchive(id: string) {
@@ -73,5 +82,7 @@ export class WaterBodyService extends Service {
 		area.archived = null;
 
 		await area.update();
+
+		FillerTask.active?.poke();
 	}
 }

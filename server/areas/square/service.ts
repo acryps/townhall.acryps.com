@@ -2,6 +2,7 @@ import { Service } from "vlserver";
 import { DbContext, Square, SquareBoundary } from "../../managed/database";
 import { Point } from "../../../interface/point";
 import { SquareViewModel } from "../square.view";
+import { FillerTask } from "../../map/fill";
 
 export class SquareService extends Service {
 	constructor(
@@ -47,6 +48,8 @@ export class SquareService extends Service {
 		square.activeBoundary = boundary;
 		await square.update();
 
+		FillerTask.active?.poke();
+
 		return square.tag;
 	}
 
@@ -69,6 +72,8 @@ export class SquareService extends Service {
 
 		square.activeBoundary = boundary;
 		await square.update();
+
+		FillerTask.active?.poke();
 	}
 
 	async archive(id: string) {
@@ -76,5 +81,7 @@ export class SquareService extends Service {
 		square.deactivated = new Date();
 
 		await square.update();
+
+		FillerTask.active?.poke();
 	}
 }

@@ -2,7 +2,6 @@ import { ShapeTileServer } from ".";
 import { Point } from "../../../../interface/point";
 import { DbContext } from "../../../managed/database";
 import { ManagedServer } from "../../../managed/server";
-import { StreetFiller } from "../../fill/street";
 
 export class PropertyTileServer extends ShapeTileServer {
 	constructor(

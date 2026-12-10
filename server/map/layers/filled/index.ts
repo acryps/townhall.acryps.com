@@ -3,6 +3,7 @@ import { PackedPoint, Point } from "../../../../interface/point";
 import { ManagedServer } from "../../../managed/server";
 import { setImmediate } from "timers/promises";
 import { Logger } from "@acryps/log";
+import { BoundingBox } from "../../fill";
 
 type Color = {
 	fill: [number, number, number, number],
@@ -14,16 +15,16 @@ export class FilledTileServer<ItemType extends { id: string }> {
 		app: ManagedServer,
 		route: string,
 
-		fetchFilled: () => Map<PackedPoint, ItemType>,
-		fetchBoundaries: () => PackedPoint[],
+		// queries postgres directly for whatever currently covers this area - no process-local cache,
+		// so every replica serving this route sees the same thing
+		fetchFilled: (area: BoundingBox) => Promise<Map<PackedPoint, ItemType>>,
 
-		colorize: (item: ItemType) => Color | Promise<Color>,
-		boundaryColor: [number, number, number, number]
+		colorize: (item: ItemType) => Color | Promise<Color>
 	) {
 		const size = 500;
 		const logger = new Logger('filled-tile').child(route);
 
-		const registerRoute = (route: string, showBounds: boolean) => app.app.get(route, async (request, response) => {
+		app.app.get(`/tile/${route}/:x/:y`, async (request, response) => {
 			const regionX = +request.params.x;
 			const regionY = +request.params.y;
 
@@ -36,10 +37,13 @@ export class FilledTileServer<ItemType extends { id: string }> {
 			const context = canvas.getContext('2d');
 
 			const imageData = context.createImageData(size, size);
-			const source = fetchFilled();
-			const boundaries = [];
 
-			if (showBounds) {}
+			const source = await fetchFilled({
+				minimumX: offset.x,
+				minimumY: offset.y,
+				maximumX: offset.x + size - 1,
+				maximumY: offset.y + size - 1
+			});
 
 			const colors = new Map<ItemType, Color>();
 
@@ -69,8 +73,6 @@ export class FilledTileServer<ItemType extends { id: string }> {
 						} else {
 							imageData.data.set(color.stroke, index);
 						}
-					} else if (boundaries.includes(pack)) {
-						imageData.data.set(boundaryColor, index);
 					}
 
 					index += 4;
@@ -88,16 +90,12 @@ export class FilledTileServer<ItemType extends { id: string }> {
 			task.finish('end');
 		});
 
-		registerRoute(`/tile/${route}/:x/:y`, false);
-		registerRoute(`/tile/${route}/:x/:y/boundary`, true);
-
 		app.app.get(`/pick/${route}/:x/:y`, async (request, response) => {
 			const x = +request.params.x;
 			const y = +request.params.y;
 
-			const data = fetchFilled();
-			const cursor = new Point(x, y);
-			const item = data.get(cursor.pack());
+			const source = await fetchFilled({ minimumX: x, minimumY: y, maximumX: x, maximumY: y });
+			const item = source.get(new Point(x, y).pack());
 
 			if (item) {
 				return response.json(item.id);

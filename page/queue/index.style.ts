@@ -19,6 +19,7 @@ export const queueStyle = () => child('ui-queue',
 
 		child('ui-task',
 			display('flex'),
+			flexWrap('wrap'),
 			justifyContent('space-between'),
 			gap(pageGutter),
 			padding(pageGutter),

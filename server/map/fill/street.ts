@@ -74,14 +74,22 @@ export class StreetFiller extends Filler<Street> {
 	// rasterizes a buffered line (every pixel within `width / 2` of the polyline) directly via scanline
 	// fill of the segment's own rectangle, instead of stamping a `width x width` square around every
 	// single pixel of the line (the old approach - cost grew with `pathLength * width^2`, which is what
-	// made this task take over an hour on long/wide streets). a square is also stamped on every vertex,
-	// so corners and endpoints aren't left with a thin notch where two segment rectangles meet at an angle
-	static buffer(shape: Point[], width: number) {
+	// made this task take over an hour on long/wide streets).
+	//
+	// a square is also stamped on every vertex, so corners and endpoints aren't left with a thin notch
+	// where two segment rectangles meet at an angle. that square's side is `capWidth` (defaulting to the
+	// full `width`) rather than always `width` - during the growth passes below, `width` is multiplied up
+	// to 8x to grow the street's claimed area outward, but the square scales with the *square* of its side,
+	// so stamping it at the full grown width on every vertex of a long/dense path is what was blowing the
+	// worker's heap (a street with many vertices and a 8x-grown width turns into millions of pixels, per
+	// vertex). the joint gap it closes is always small, so it never needs to grow past the base width
+	static buffer(shape: Point[], width: number, capWidth = width) {
 		const halfWidth = width / 2;
+		const halfCapWidth = capWidth / 2;
 		const pixels = new Map<PackedPoint, Point>();
 
 		for (let vertex of shape) {
-			for (let [packed, point] of Point.fill(Point.bounding([vertex], halfWidth))) {
+			for (let [packed, point] of Point.fill(Point.bounding([vertex], halfCapWidth))) {
 				pixels.set(packed, point);
 			}
 		}
@@ -139,6 +147,8 @@ export class StreetFiller extends Filler<Street> {
 			}
 		}
 
+		this.logger.log(`blocked ${map.size.toLocaleString()}b² (obstacles + parents)`);
+
 		// fetch every street's path once up front - it's reused by every growth pass below
 		const shapes = new Map<Street, Point[]>();
 
@@ -146,13 +156,24 @@ export class StreetFiller extends Filler<Street> {
 			shapes.set(item, Point.unpack((await item.activeRoute.fetch()).path));
 		}
 
+		this.logger.log(`${source.length} streets, ${[...shapes.values()].reduce((sum, shape) => sum + shape.length, 0).toLocaleString()} vertices total`);
+
+		const heapUsed = () => `${Math.round(process.memoryUsage().heapUsed / 1024 / 1024).toLocaleString()}mb`;
 		const boundaries = new Set<PackedPoint>();
 
 		for (let multiplier of StreetFiller.growthPasses) {
-			this.logger.log(`pass x${multiplier}`);
+			this.logger.log(`pass x${multiplier}, heap ${heapUsed()}`);
 
 			for (let item of source) {
-				const pixels = StreetFiller.buffer(shapes.get(item), item.size * StreetFiller.widthScale * multiplier);
+				const shape = shapes.get(item);
+
+				// the vertex-closing cap always stays at the base (1x) width - it only needs to be big
+				// enough to cover the joint between two segments, growing it with the pass multiplier would
+				// square its area for no benefit and is what used to run the worker out of memory
+				const baseWidth = item.size * StreetFiller.widthScale;
+				const width = baseWidth * multiplier;
+
+				const pixels = StreetFiller.buffer(shape, width, baseWidth);
 				let assigned = 0;
 
 				for (let [packed, point] of pixels) {
@@ -164,7 +185,11 @@ export class StreetFiller extends Filler<Street> {
 					}
 				}
 
-				this.logger.log(`${item.name} x${multiplier} ${assigned.toLocaleString()}b²`);
+				if (pixels.size > 1_000_000) {
+					this.logger.log(`! ${item.name} x${multiplier} touched an unusually large area: width=${width} vertices=${shape.length} touched=${pixels.size.toLocaleString()}b²`);
+				}
+
+				this.logger.log(`${item.name} x${multiplier} width=${width} touched=${pixels.size.toLocaleString()}b² assigned=${assigned.toLocaleString()}b² heap=${heapUsed()}`);
 			}
 		}
 

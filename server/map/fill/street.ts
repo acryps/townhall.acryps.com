@@ -9,6 +9,9 @@ import { WorkerHandle } from "../../worker";
 export class StreetFiller extends Filler<Street> {
 	static active: StreetFiller;
 
+	// streets are rendered 10x wider than their configured size
+	static widthScale = 10;
+
 	// squares take priority over streets - if a street passes through a square, the square wins
 	after = [SquareFiller];
 
@@ -56,7 +59,7 @@ export class StreetFiller extends Filler<Street> {
 	async fill(source: Street) {
 		const points = [];
 		const shape = Point.unpack((await source.activeRoute.fetch()).path);
-		const searchField = Point.searchMap(source.size);
+		const searchField = Point.searchMap(source.size * StreetFiller.widthScale);
 
 		for (let point of calculateDanwinstonShapePath(shape, false)) {
 			for (let offset of searchField) {

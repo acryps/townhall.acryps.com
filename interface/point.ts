@@ -369,7 +369,13 @@ export class Point {
 	static fill(shape: Point[]) {
 		const pixels = new Map<PackedPoint, Point>();
 
+		// shapes this thin have no enclosed area to scanline-fill - rasterize them as a line
+		// instead, so single-pixel-wide shapes (even angled ones) still produce blocking pixels
 		if (shape.length < 3) {
+			for (let point of calculateDanwinstonShapePath(shape)) {
+				pixels.set(point.pack(), point);
+			}
+
 			return pixels;
 		}
 

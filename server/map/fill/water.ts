@@ -13,12 +13,18 @@ type WaterBodyItem = {
 	ownChanged: boolean
 };
 
+const label = (waterBody: WaterBody) => waterBody.name ?? waterBody.id;
+
 // water loses to both squares and streets - obstacles here are properties + the current square layer
 // + the current street layer. water bodies don't have a `deactivated` flag (only their areas do), so
 // there's no removal/tombstone step here - an area being archived is just a normal "own change"
 export async function runWaterPass(database: DbContext, logger: Logger, higherTierChanges: BoundingBox[]): Promise<BoundingBox[]> {
+	const start = Date.now();
+
 	const waterBodies = await database.waterBody.toArray();
 	const properties = await fetchPropertyObstacles(database);
+
+	logger.log(`water bodies: fetched ${waterBodies.length}, ${properties.length} properties, ${higherTierChanges.length} change area(s) from squares+streets`);
 
 	const items: WaterBodyItem[] = [];
 
@@ -37,6 +43,7 @@ export async function runWaterPass(database: DbContext, logger: Logger, higherTi
 		);
 
 		if (!reach) {
+			logger.log(`water body ${label(waterBody)}: no areas, skipping`);
 			continue;
 		}
 
@@ -47,14 +54,24 @@ export async function runWaterPass(database: DbContext, logger: Logger, higherTi
 		item.ownChanged || isDirty(item.reach, item.activeFillCreated, properties, higherTierChanges)
 	);
 
+	for (let item of seeds) {
+		const reason = !item.activeFillCreated ? 'no fill yet' : item.ownChanged ? 'own area added/archived' : 'square, street or property changed nearby';
+		logger.log(`water body ${label(item.waterBody)}: primary dirty (${reason})`);
+	}
+
 	const candidates = expandCandidates(items, seeds, higherTierChanges);
+	const pulledIn = candidates.size - seeds.length;
+
+	logger.log(`water bodies: ${seeds.length} primary dirty, +${pulledIn} pulled in transitively (overlapping a dirty water body) = ${candidates.size} candidates`);
 
 	if (!candidates.size) {
-		logger.log('water bodies: nothing dirty');
+		logger.log(`water bodies: nothing dirty, done in ${Date.now() - start}ms`);
 		return [];
 	}
 
 	const ranked = [...candidates].sort((a, b) => a.waterBody.name?.localeCompare(b.waterBody.name));
+
+	logger.log(`water bodies: processing ${ranked.length} candidates in rank order: ${ranked.map(item => label(item.waterBody)).join(', ')}`);
 
 	const blocked = new Map<PackedPoint, true>();
 	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
@@ -91,10 +108,14 @@ export async function runWaterPass(database: DbContext, logger: Logger, higherTi
 		if (!samePlots(current, plots)) {
 			await persist(database, waterBody, plots);
 			changed.push(reach);
+
+			logger.log(`water body ${label(waterBody)}: changed - ${pixels.size.toLocaleString()}b² claimed across ${plots.length} plot(s), new version persisted`);
+		} else {
+			logger.log(`water body ${label(waterBody)}: recomputed, unchanged - no new version`);
 		}
 	}
 
-	logger.log(`water bodies: ${candidates.size} candidates, ${changed.length} changed`);
+	logger.log(`water bodies: done in ${(Date.now() - start).toLocaleString()}ms, ${candidates.size} candidates, ${changed.length} changed`);
 
 	return changed;
 }

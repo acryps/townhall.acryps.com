@@ -17,6 +17,7 @@ import { WaterBodyViewModel } from "././../areas/water-body.view";
 import { Point } from "././../../interface/point";
 import { PropertyManager } from "././../areas/property/manager";
 import { mapBaseTileSize } from "././../../interface/tile";
+import { FillerTask } from "././../map/fill";
 import { MapService } from "././../areas/map.service";
 import { BoroughBoundary } from "././database";
 import { BoroughSummaryModel } from "././../areas/borough.summary";

@@ -2656,6 +2656,318 @@ export class Epoch extends Entity<EpochQueryProxy> {
 	};
 }
 			
+export class FilledSquareQueryProxy extends QueryProxy {
+	get square(): Partial<SquareQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get created(): Partial<QueryTimeStamp> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get squareId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+}
+
+export class FilledSquare extends Entity<FilledSquareQueryProxy> {
+	plots: PrimaryReference<FilledSquarePlot, FilledSquarePlotQueryProxy>;
+		get square(): Partial<ForeignReference<Square>> { return this.$square; }
+	created: Date;
+	declare id: string;
+	squareId: string;
+	
+	$$meta = {
+		source: "filled_square",
+		columns: {
+			created: { type: "timestamp", name: "created" },
+			id: { type: "uuid", name: "id" },
+			squareId: { type: "uuid", name: "square_id" }
+		},
+		get set(): DbSet<FilledSquare, FilledSquareQueryProxy> { 
+			return new DbSet<FilledSquare, FilledSquareQueryProxy>(FilledSquare, null);
+		}
+	};
+	
+	constructor() {
+		super();
+		
+		this.plots = new PrimaryReference<FilledSquarePlot, FilledSquarePlotQueryProxy>(this, "filledSquareId", FilledSquarePlot);
+		this.$square = new ForeignReference<Square>(this, "squareId", Square);
+	}
+	
+	private $square: ForeignReference<Square>;
+
+	set square(value: Partial<ForeignReference<Square>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.squareId = value.id as string;
+		} else {
+			this.squareId = null;
+		}
+	}
+
+	
+}
+			
+export class FilledSquarePlotQueryProxy extends QueryProxy {
+	get filledSquare(): Partial<FilledSquareQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get filledSquareId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get maximumX(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get maximumY(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get minimumX(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get minimumY(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get shape(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+}
+
+export class FilledSquarePlot extends Entity<FilledSquarePlotQueryProxy> {
+	get filledSquare(): Partial<ForeignReference<FilledSquare>> { return this.$filledSquare; }
+	filledSquareId: string;
+	declare id: string;
+	maximumX: number;
+	maximumY: number;
+	minimumX: number;
+	minimumY: number;
+	shape: string;
+	
+	$$meta = {
+		source: "filled_square_plot",
+		columns: {
+			filledSquareId: { type: "uuid", name: "filled_square_id" },
+			id: { type: "uuid", name: "id" },
+			maximumX: { type: "float4", name: "maximum_x" },
+			maximumY: { type: "float4", name: "maximum_y" },
+			minimumX: { type: "float4", name: "minimum_x" },
+			minimumY: { type: "float4", name: "minimum_y" },
+			shape: { type: "text", name: "shape" }
+		},
+		get set(): DbSet<FilledSquarePlot, FilledSquarePlotQueryProxy> { 
+			return new DbSet<FilledSquarePlot, FilledSquarePlotQueryProxy>(FilledSquarePlot, null);
+		}
+	};
+	
+	constructor() {
+		super();
+		
+		this.$filledSquare = new ForeignReference<FilledSquare>(this, "filledSquareId", FilledSquare);
+	}
+	
+	private $filledSquare: ForeignReference<FilledSquare>;
+
+	set filledSquare(value: Partial<ForeignReference<FilledSquare>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.filledSquareId = value.id as string;
+		} else {
+			this.filledSquareId = null;
+		}
+	}
+
+	
+}
+			
+export class FilledStreetQueryProxy extends QueryProxy {
+	get street(): Partial<StreetQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get created(): Partial<QueryTimeStamp> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get streetId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+}
+
+export class FilledStreet extends Entity<FilledStreetQueryProxy> {
+	plots: PrimaryReference<FilledStreetPlot, FilledStreetPlotQueryProxy>;
+		get street(): Partial<ForeignReference<Street>> { return this.$street; }
+	created: Date;
+	declare id: string;
+	streetId: string;
+	
+	$$meta = {
+		source: "filled_street",
+		columns: {
+			created: { type: "timestamp", name: "created" },
+			id: { type: "uuid", name: "id" },
+			streetId: { type: "uuid", name: "street_id" }
+		},
+		get set(): DbSet<FilledStreet, FilledStreetQueryProxy> { 
+			return new DbSet<FilledStreet, FilledStreetQueryProxy>(FilledStreet, null);
+		}
+	};
+	
+	constructor() {
+		super();
+		
+		this.plots = new PrimaryReference<FilledStreetPlot, FilledStreetPlotQueryProxy>(this, "filledStreetId", FilledStreetPlot);
+		this.$street = new ForeignReference<Street>(this, "streetId", Street);
+	}
+	
+	private $street: ForeignReference<Street>;
+
+	set street(value: Partial<ForeignReference<Street>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.streetId = value.id as string;
+		} else {
+			this.streetId = null;
+		}
+	}
+
+	
+}
+			
+export class FilledStreetPlotQueryProxy extends QueryProxy {
+	get filledStreet(): Partial<FilledStreetQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get filledStreetId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get maximumX(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get maximumY(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get minimumX(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get minimumY(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get shape(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+}
+
+export class FilledStreetPlot extends Entity<FilledStreetPlotQueryProxy> {
+	get filledStreet(): Partial<ForeignReference<FilledStreet>> { return this.$filledStreet; }
+	filledStreetId: string;
+	declare id: string;
+	maximumX: number;
+	maximumY: number;
+	minimumX: number;
+	minimumY: number;
+	shape: string;
+	
+	$$meta = {
+		source: "filled_street_plot",
+		columns: {
+			filledStreetId: { type: "uuid", name: "filled_street_id" },
+			id: { type: "uuid", name: "id" },
+			maximumX: { type: "float4", name: "maximum_x" },
+			maximumY: { type: "float4", name: "maximum_y" },
+			minimumX: { type: "float4", name: "minimum_x" },
+			minimumY: { type: "float4", name: "minimum_y" },
+			shape: { type: "text", name: "shape" }
+		},
+		get set(): DbSet<FilledStreetPlot, FilledStreetPlotQueryProxy> { 
+			return new DbSet<FilledStreetPlot, FilledStreetPlotQueryProxy>(FilledStreetPlot, null);
+		}
+	};
+	
+	constructor() {
+		super();
+		
+		this.$filledStreet = new ForeignReference<FilledStreet>(this, "filledStreetId", FilledStreet);
+	}
+	
+	private $filledStreet: ForeignReference<FilledStreet>;
+
+	set filledStreet(value: Partial<ForeignReference<FilledStreet>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.filledStreetId = value.id as string;
+		} else {
+			this.filledStreetId = null;
+		}
+	}
+
+	
+}
+			
+export class FilledWaterBodyQueryProxy extends QueryProxy {
+	get waterBody(): Partial<WaterBodyQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get created(): Partial<QueryTimeStamp> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get waterBodyId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+}
+
+export class FilledWaterBody extends Entity<FilledWaterBodyQueryProxy> {
+	plots: PrimaryReference<FilledWaterBodyPlot, FilledWaterBodyPlotQueryProxy>;
+		get waterBody(): Partial<ForeignReference<WaterBody>> { return this.$waterBody; }
+	created: Date;
+	declare id: string;
+	waterBodyId: string;
+	
+	$$meta = {
+		source: "filled_water_body",
+		columns: {
+			created: { type: "timestamp", name: "created" },
+			id: { type: "uuid", name: "id" },
+			waterBodyId: { type: "uuid", name: "water_body_id" }
+		},
+		get set(): DbSet<FilledWaterBody, FilledWaterBodyQueryProxy> { 
+			return new DbSet<FilledWaterBody, FilledWaterBodyQueryProxy>(FilledWaterBody, null);
+		}
+	};
+	
+	constructor() {
+		super();
+		
+		this.plots = new PrimaryReference<FilledWaterBodyPlot, FilledWaterBodyPlotQueryProxy>(this, "filledWaterBodyId", FilledWaterBodyPlot);
+		this.$waterBody = new ForeignReference<WaterBody>(this, "waterBodyId", WaterBody);
+	}
+	
+	private $waterBody: ForeignReference<WaterBody>;
+
+	set waterBody(value: Partial<ForeignReference<WaterBody>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.waterBodyId = value.id as string;
+		} else {
+			this.waterBodyId = null;
+		}
+	}
+
+	
+}
+			
+export class FilledWaterBodyPlotQueryProxy extends QueryProxy {
+	get filledWaterBody(): Partial<FilledWaterBodyQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get filledWaterBodyId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get maximumX(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get maximumY(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get minimumX(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get minimumY(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get shape(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+}
+
+export class FilledWaterBodyPlot extends Entity<FilledWaterBodyPlotQueryProxy> {
+	get filledWaterBody(): Partial<ForeignReference<FilledWaterBody>> { return this.$filledWaterBody; }
+	filledWaterBodyId: string;
+	declare id: string;
+	maximumX: number;
+	maximumY: number;
+	minimumX: number;
+	minimumY: number;
+	shape: string;
+	
+	$$meta = {
+		source: "filled_water_body_plot",
+		columns: {
+			filledWaterBodyId: { type: "uuid", name: "filled_water_body_id" },
+			id: { type: "uuid", name: "id" },
+			maximumX: { type: "float4", name: "maximum_x" },
+			maximumY: { type: "float4", name: "maximum_y" },
+			minimumX: { type: "float4", name: "minimum_x" },
+			minimumY: { type: "float4", name: "minimum_y" },
+			shape: { type: "text", name: "shape" }
+		},
+		get set(): DbSet<FilledWaterBodyPlot, FilledWaterBodyPlotQueryProxy> { 
+			return new DbSet<FilledWaterBodyPlot, FilledWaterBodyPlotQueryProxy>(FilledWaterBodyPlot, null);
+		}
+	};
+	
+	constructor() {
+		super();
+		
+		this.$filledWaterBody = new ForeignReference<FilledWaterBody>(this, "filledWaterBodyId", FilledWaterBody);
+	}
+	
+	private $filledWaterBody: ForeignReference<FilledWaterBody>;
+
+	set filledWaterBody(value: Partial<ForeignReference<FilledWaterBody>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.filledWaterBodyId = value.id as string;
+		} else {
+			this.filledWaterBodyId = null;
+		}
+	}
+
+	
+}
+			
 export class HistoricListingGradeQueryProxy extends QueryProxy {
 	get description(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get grade(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
@@ -6022,7 +6334,9 @@ export class ResidentialDemandRule extends Entity<ResidentialDemandRuleQueryProx
 			
 export class SquareQueryProxy extends QueryProxy {
 	get activeBoundary(): Partial<SquareBoundaryQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get activeFill(): Partial<FilledSquareQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get activeBoundaryId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get activeFillId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get deactivated(): Partial<QueryTimeStamp> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get name(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get tag(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
@@ -6030,8 +6344,11 @@ export class SquareQueryProxy extends QueryProxy {
 
 export class Square extends Entity<SquareQueryProxy> {
 	get activeBoundary(): Partial<ForeignReference<SquareBoundary>> { return this.$activeBoundary; }
+	get activeFill(): Partial<ForeignReference<FilledSquare>> { return this.$activeFill; }
 	boundaries: PrimaryReference<SquareBoundary, SquareBoundaryQueryProxy>;
+		fills: PrimaryReference<FilledSquare, FilledSquareQueryProxy>;
 		activeBoundaryId: string;
+	activeFillId: string;
 	deactivated: Date;
 	declare id: string;
 	name: string;
@@ -6041,6 +6358,7 @@ export class Square extends Entity<SquareQueryProxy> {
 		source: "square",
 		columns: {
 			activeBoundaryId: { type: "uuid", name: "active_boundary_id" },
+			activeFillId: { type: "uuid", name: "active_fill_id" },
 			deactivated: { type: "timestamp", name: "deactivated" },
 			id: { type: "uuid", name: "id" },
 			name: { type: "text", name: "name" },
@@ -6055,7 +6373,9 @@ export class Square extends Entity<SquareQueryProxy> {
 		super();
 		
 		this.$activeBoundary = new ForeignReference<SquareBoundary>(this, "activeBoundaryId", SquareBoundary);
+	this.$activeFill = new ForeignReference<FilledSquare>(this, "activeFillId", FilledSquare);
 	this.boundaries = new PrimaryReference<SquareBoundary, SquareBoundaryQueryProxy>(this, "squareId", SquareBoundary);
+		this.fills = new PrimaryReference<FilledSquare, FilledSquareQueryProxy>(this, "squareId", FilledSquare);
 	}
 	
 	private $activeBoundary: ForeignReference<SquareBoundary>;
@@ -6067,6 +6387,18 @@ export class Square extends Entity<SquareQueryProxy> {
 			this.activeBoundaryId = value.id as string;
 		} else {
 			this.activeBoundaryId = null;
+		}
+	}
+
+	private $activeFill: ForeignReference<FilledSquare>;
+
+	set activeFill(value: Partial<ForeignReference<FilledSquare>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.activeFillId = value.id as string;
+		} else {
+			this.activeFillId = null;
 		}
 	}
 
@@ -6302,7 +6634,9 @@ export class StockSeedRule extends Entity<StockSeedRuleQueryProxy> {
 }
 			
 export class StreetQueryProxy extends QueryProxy {
+	get activeFill(): Partial<FilledStreetQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get activeRoute(): Partial<StreetRouteQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get activeFillId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get activeRouteId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get deactivated(): Partial<QueryTimeStamp> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get name(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
@@ -6310,13 +6644,17 @@ export class StreetQueryProxy extends QueryProxy {
 	get shortName(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get size(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get tag(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get updated(): Partial<QueryTimeStamp> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 }
 
 export class Street extends Entity<StreetQueryProxy> {
+	get activeFill(): Partial<ForeignReference<FilledStreet>> { return this.$activeFill; }
 	get activeRoute(): Partial<ForeignReference<StreetRoute>> { return this.$activeRoute; }
 	bridges: PrimaryReference<Bridge, BridgeQueryProxy>;
+		fills: PrimaryReference<FilledStreet, FilledStreetQueryProxy>;
 		routes: PrimaryReference<StreetRoute, StreetRouteQueryProxy>;
-		activeRouteId: string;
+		activeFillId: string;
+	activeRouteId: string;
 	deactivated: Date;
 	declare id: string;
 	name: string;
@@ -6324,10 +6662,12 @@ export class Street extends Entity<StreetQueryProxy> {
 	shortName: string;
 	size: number;
 	tag: string;
+	updated: Date;
 	
 	$$meta = {
 		source: "street",
 		columns: {
+			activeFillId: { type: "uuid", name: "active_fill_id" },
 			activeRouteId: { type: "uuid", name: "active_route_id" },
 			deactivated: { type: "timestamp", name: "deactivated" },
 			id: { type: "uuid", name: "id" },
@@ -6335,7 +6675,8 @@ export class Street extends Entity<StreetQueryProxy> {
 			path: { type: "text", name: "path" },
 			shortName: { type: "text", name: "short_name" },
 			size: { type: "float4", name: "size" },
-			tag: { type: "text", name: "tag" }
+			tag: { type: "text", name: "tag" },
+			updated: { type: "timestamp", name: "updated" }
 		},
 		get set(): DbSet<Street, StreetQueryProxy> { 
 			return new DbSet<Street, StreetQueryProxy>(Street, null);
@@ -6345,11 +6686,25 @@ export class Street extends Entity<StreetQueryProxy> {
 	constructor() {
 		super();
 		
-		this.$activeRoute = new ForeignReference<StreetRoute>(this, "activeRouteId", StreetRoute);
+		this.$activeFill = new ForeignReference<FilledStreet>(this, "activeFillId", FilledStreet);
+	this.$activeRoute = new ForeignReference<StreetRoute>(this, "activeRouteId", StreetRoute);
 	this.bridges = new PrimaryReference<Bridge, BridgeQueryProxy>(this, "streetId", Bridge);
+		this.fills = new PrimaryReference<FilledStreet, FilledStreetQueryProxy>(this, "streetId", FilledStreet);
 		this.routes = new PrimaryReference<StreetRoute, StreetRouteQueryProxy>(this, "streetId", StreetRoute);
 	}
 	
+	private $activeFill: ForeignReference<FilledStreet>;
+
+	set activeFill(value: Partial<ForeignReference<FilledStreet>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.activeFillId = value.id as string;
+		} else {
+			this.activeFillId = null;
+		}
+	}
+
 	private $activeRoute: ForeignReference<StreetRoute>;
 
 	set activeRoute(value: Partial<ForeignReference<StreetRoute>>) {
@@ -7390,19 +7745,25 @@ export class Vote extends Entity<VoteQueryProxy> {
 }
 			
 export class WaterBodyQueryProxy extends QueryProxy {
+	get activeFill(): Partial<FilledWaterBodyQueryProxy> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get activeFillId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get name(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get tag(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 }
 
 export class WaterBody extends Entity<WaterBodyQueryProxy> {
+	get activeFill(): Partial<ForeignReference<FilledWaterBody>> { return this.$activeFill; }
 	areas: PrimaryReference<WaterBodyArea, WaterBodyAreaQueryProxy>;
-		declare id: string;
+		fills: PrimaryReference<FilledWaterBody, FilledWaterBodyQueryProxy>;
+		activeFillId: string;
+	declare id: string;
 	name: string;
 	tag: string;
 	
 	$$meta = {
 		source: "water_body",
 		columns: {
+			activeFillId: { type: "uuid", name: "active_fill_id" },
 			id: { type: "uuid", name: "id" },
 			name: { type: "text", name: "name" },
 			tag: { type: "text", name: "tag" }
@@ -7415,8 +7776,24 @@ export class WaterBody extends Entity<WaterBodyQueryProxy> {
 	constructor() {
 		super();
 		
-		this.areas = new PrimaryReference<WaterBodyArea, WaterBodyAreaQueryProxy>(this, "waterBodyId", WaterBodyArea);
+		this.$activeFill = new ForeignReference<FilledWaterBody>(this, "activeFillId", FilledWaterBody);
+	this.areas = new PrimaryReference<WaterBodyArea, WaterBodyAreaQueryProxy>(this, "waterBodyId", WaterBodyArea);
+		this.fills = new PrimaryReference<FilledWaterBody, FilledWaterBodyQueryProxy>(this, "waterBodyId", FilledWaterBody);
 	}
+	
+	private $activeFill: ForeignReference<FilledWaterBody>;
+
+	set activeFill(value: Partial<ForeignReference<FilledWaterBody>>) {
+		if (value) {
+			if (!value.id) { throw new Error("Invalid null id. Save the referenced model prior to creating a reference to it."); }
+
+			this.activeFillId = value.id as string;
+		} else {
+			this.activeFillId = null;
+		}
+	}
+
+	
 }
 			
 export class WaterBodyAreaQueryProxy extends QueryProxy {
@@ -7916,6 +8293,12 @@ export class DbContext {
 	district: DbSet<District, DistrictQueryProxy>;
 	dwelling: DbSet<Dwelling, DwellingQueryProxy>;
 	epoch: DbSet<Epoch, EpochQueryProxy>;
+	filledSquare: DbSet<FilledSquare, FilledSquareQueryProxy>;
+	filledSquarePlot: DbSet<FilledSquarePlot, FilledSquarePlotQueryProxy>;
+	filledStreet: DbSet<FilledStreet, FilledStreetQueryProxy>;
+	filledStreetPlot: DbSet<FilledStreetPlot, FilledStreetPlotQueryProxy>;
+	filledWaterBody: DbSet<FilledWaterBody, FilledWaterBodyQueryProxy>;
+	filledWaterBodyPlot: DbSet<FilledWaterBodyPlot, FilledWaterBodyPlotQueryProxy>;
 	historicListingGrade: DbSet<HistoricListingGrade, HistoricListingGradeQueryProxy>;
 	historicListingModifier: DbSet<HistoricListingModifier, HistoricListingModifierQueryProxy>;
 	impression: DbSet<Impression, ImpressionQueryProxy>;
@@ -8038,6 +8421,12 @@ export class DbContext {
 		this.district = new DbSet<District, DistrictQueryProxy>(District, this.runContext);
 		this.dwelling = new DbSet<Dwelling, DwellingQueryProxy>(Dwelling, this.runContext);
 		this.epoch = new DbSet<Epoch, EpochQueryProxy>(Epoch, this.runContext);
+		this.filledSquare = new DbSet<FilledSquare, FilledSquareQueryProxy>(FilledSquare, this.runContext);
+		this.filledSquarePlot = new DbSet<FilledSquarePlot, FilledSquarePlotQueryProxy>(FilledSquarePlot, this.runContext);
+		this.filledStreet = new DbSet<FilledStreet, FilledStreetQueryProxy>(FilledStreet, this.runContext);
+		this.filledStreetPlot = new DbSet<FilledStreetPlot, FilledStreetPlotQueryProxy>(FilledStreetPlot, this.runContext);
+		this.filledWaterBody = new DbSet<FilledWaterBody, FilledWaterBodyQueryProxy>(FilledWaterBody, this.runContext);
+		this.filledWaterBodyPlot = new DbSet<FilledWaterBodyPlot, FilledWaterBodyPlotQueryProxy>(FilledWaterBodyPlot, this.runContext);
 		this.historicListingGrade = new DbSet<HistoricListingGrade, HistoricListingGradeQueryProxy>(HistoricListingGrade, this.runContext);
 		this.historicListingModifier = new DbSet<HistoricListingModifier, HistoricListingModifierQueryProxy>(HistoricListingModifier, this.runContext);
 		this.impression = new DbSet<Impression, ImpressionQueryProxy>(Impression, this.runContext);

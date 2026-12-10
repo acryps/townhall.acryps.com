@@ -2,11 +2,11 @@ import { select, style, content, Font, fontFamily, fontWeight, fontStyle } from 
 
 
 export const iconFont = new Font('icons', fontWeight('normal'), fontStyle('normal'))
-	.addSource('/assets/icons/managed/font/index.eot?510cbbd50c5e', 'embedded-opentype')
+	.addSource('/assets/icons/managed/font/index.eot?2bcb0ddd9de3', 'embedded-opentype')
 	.addSource('/assets/icons/managed/font/index.svg?e454f4b643c2', 'svg')
-	.addSource('/assets/icons/managed/font/index.ttf?e8e83feca9fb', 'truetype')
-	.addSource('/assets/icons/managed/font/index.woff?25e4b670b493', 'woff')
-	.addSource('/assets/icons/managed/font/index.woff2?b635a197de98', 'woff2');
+	.addSource('/assets/icons/managed/font/index.ttf?f1e3f945db7f', 'truetype')
+	.addSource('/assets/icons/managed/font/index.woff?616258e4d227', 'woff')
+	.addSource('/assets/icons/managed/font/index.woff2?7a64364f04cd', 'woff2');
 
 export const icons = () => select('ui-icon',
 	fontFamily(iconFont.name),

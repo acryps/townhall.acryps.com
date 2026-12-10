@@ -182,8 +182,6 @@ export class FillerTask extends Task {
 	private debounceAt: number = null;
 	private backstopAt: number = null;
 
-	private logger = new Logger('filler');
-
 	constructor(
 		private database: DbContext
 	) {
@@ -196,20 +194,33 @@ export class FillerTask extends Task {
 	// so everything looks dirty) and catching up on anything that changed while the server was down
 	poke() {
 		const now = Date.now();
+		const wasIdle = this.debounceAt == null;
 
 		this.debounceAt = now + FillerTask.debounce;
 		this.backstopAt ??= now + FillerTask.backstop;
 
 		this.nextRunAt = Math.min(this.nextRunAt, this.debounceAt, this.backstopAt);
 		this.scheduler?.notify();
+
+		// `Task.log` (not `this.logger.log`) - this runs on the main thread, not in the dispatched
+		// worker, so it has to go through the scheduler's own log buffer to show up on /queue at all
+		this.log(
+			wasIdle ? 'poked, was idle' : 'poked again, debounce pushed back',
+			`- due ${new Date(this.nextRunAt).toLocaleTimeString()}`,
+			`(backstop ${new Date(this.backstopAt).toLocaleTimeString()})`
+		);
 	}
 
 	async run() {
 		this.debounceAt = null;
 		this.backstopAt = null;
 
-		this.logger.log('fill');
+		const start = Date.now();
+		this.log('run starting');
+
 		await WorkerDispatch.dispatch(FillerWorkerHandle);
+
+		this.log(`run finished in ${(Date.now() - start).toLocaleString()}ms`);
 
 		// idle until the next `poke`
 		return Infinity;
@@ -221,8 +232,15 @@ export class FillerWorkerHandle extends WorkerHandle {
 		// squares outrank everything, then streets, then water - each pass only ever looks at its own
 		// tier plus properties plus strictly-higher tiers, so dirtiness only ever flows this direction
 		// and three ordered passes are guaranteed to reach a fixed point
+		logger.log('=== square pass ===');
 		const squareChanges = await runSquarePass(database, logger);
+
+		logger.log('=== street pass ===', `(${squareChanges.length} change area(s) inherited from squares)`);
 		const streetChanges = await runStreetPass(database, logger, squareChanges);
+
+		logger.log('=== water pass ===', `(${squareChanges.length + streetChanges.length} change area(s) inherited from squares+streets)`);
 		await runWaterPass(database, logger, [...squareChanges, ...streetChanges]);
+
+		logger.log('=== filler worker done ===');
 	}
 }

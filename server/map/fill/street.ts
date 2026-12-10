@@ -4,9 +4,6 @@ import { PackedPoint, Point } from "../../../interface/point";
 import { DbContext, FilledStreet, FilledStreetPlot, Street } from "../../managed/database";
 import { fetchActiveSquareShapes } from "./square";
 
-// streets are rendered 10x wider than their configured size
-const widthScale = 10;
-
 // a single full-width pass over every street (sorted densest/widest first) lets the first streets
 // processed swallow all the space around thinner/lower priority ones before they get a turn, so
 // those end up suffocated - almost nothing assigned. instead, every street first claims only its
@@ -23,8 +20,13 @@ type StreetItem = {
 	ownChanged: boolean
 };
 
+const label = (street: Street) => street.name ?? street.id;
+const heapUsed = () => `${Math.round(process.memoryUsage().heapUsed / 1024 / 1024).toLocaleString()}mb`;
+
 // streets outrank water, but lose to squares - obstacles here are properties + the current square layer
 export async function runStreetPass(database: DbContext, logger: Logger, higherTierChanges: BoundingBox[]): Promise<BoundingBox[]> {
+	const start = Date.now();
+
 	// a street that was archived still has an `active_fill` pointing at the area it used to claim -
 	// free that area for everyone else (and stop tracking it) before looking at what's still active
 	const removed = await database.street
@@ -37,7 +39,9 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 
 	for (let street of removed) {
 		const route = await street.activeRoute.fetch();
-		removalChanges.push(boundsOfShape(Point.unpack(route.path), street.size * widthScale * maxGrowth / 2));
+		removalChanges.push(boundsOfShape(Point.unpack(route.path), street.size * maxGrowth / 2));
+
+		logger.log(`street ${label(street)}: archived, tombstoning its fill`);
 
 		street.activeFill = null;
 		await street.update();
@@ -51,6 +55,8 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 
 	const properties = await fetchPropertyObstacles(database);
 
+	logger.log(`streets: fetched ${streets.length} active, ${properties.length} properties, ${removed.length} just-archived, ${higherTierChanges.length} change area(s) from squares`);
+
 	const items: StreetItem[] = [];
 
 	for (let street of streets) {
@@ -58,7 +64,7 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		const activeFill = street.activeFillId ? await street.activeFill.fetch() : null;
 
 		const path = Point.unpack(route.path);
-		const reach = boundsOfShape(path, street.size * widthScale * maxGrowth / 2);
+		const reach = boundsOfShape(path, street.size * maxGrowth / 2);
 
 		// `setWidth` changes `street.size` without creating a new route version, so `updated` is the
 		// only signal for that case - `route.created`/`deactivated` cover everything else
@@ -76,14 +82,24 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		item.ownChanged || isDirty(item.reach, item.activeFillCreated, properties, higherTierChanges)
 	);
 
+	for (let item of seeds) {
+		const reason = !item.activeFillCreated ? 'no fill yet' : item.ownChanged ? 'own route/width changed' : 'square or property changed nearby';
+		logger.log(`street ${label(item.street)}: primary dirty (${reason})`);
+	}
+
 	const candidates = expandCandidates(items, seeds, externalChanges);
+	const pulledIn = candidates.size - seeds.length;
+
+	logger.log(`streets: ${seeds.length} primary dirty, +${pulledIn} pulled in transitively (overlapping a dirty street) = ${candidates.size} candidates`);
 
 	if (!candidates.size) {
-		logger.log('streets: nothing dirty');
+		logger.log(`streets: nothing dirty, done in ${Date.now() - start}ms`);
 		return externalChanges;
 	}
 
 	const ranked = [...candidates].sort((a, b) => rank(a.street, b.street));
+
+	logger.log(`streets: processing ${ranked.length} candidates in rank order: ${ranked.map(item => label(item.street)).join(', ')}`);
 
 	const blocked = new Map<PackedPoint, true>();
 	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
@@ -98,17 +114,24 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 	}
 
 	for (let multiplier of growthPasses) {
+		logger.log(`streets: growth pass x${multiplier}, heap ${heapUsed()}`);
+
 		for (let { street, path } of ranked) {
-			const baseWidth = street.size * widthScale;
+			const baseWidth = street.size;
 			const width = baseWidth * multiplier;
 			const pixels = pixelsByStreet.get(street);
+
+			let assigned = 0;
 
 			buffer(path, width, (packed, point) => {
 				if (!blocked.has(packed)) {
 					blocked.set(packed, true);
 					pixels.set(packed, point);
+					assigned++;
 				}
 			}, baseWidth);
+
+			logger.log(`street ${label(street)} x${multiplier}: +${assigned.toLocaleString()}b² (width=${width}, ${pixels.size.toLocaleString()}b² total so far)`);
 		}
 	}
 
@@ -124,10 +147,14 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		if (!samePlots(current, plots)) {
 			await persist(database, street, plots);
 			changed.push(reach);
+
+			logger.log(`street ${label(street)}: changed - ${pixelsByStreet.get(street).size.toLocaleString()}b² claimed across ${plots.length} plot(s), new version persisted`);
+		} else {
+			logger.log(`street ${label(street)}: recomputed, unchanged - no new version`);
 		}
 	}
 
-	logger.log(`streets: ${candidates.size} candidates, ${changed.length} changed`);
+	logger.log(`streets: done in ${(Date.now() - start).toLocaleString()}ms, ${candidates.size} candidates, ${changed.length} changed, heap ${heapUsed()}`);
 
 	return [...externalChanges, ...changed];
 }

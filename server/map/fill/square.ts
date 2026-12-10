@@ -11,9 +11,13 @@ type SquareItem = {
 	ownChanged: boolean
 };
 
+const label = (square: Square) => square.name ?? square.id;
+
 // squares outrank everything else - they only ever compete against properties (a hard obstacle) and
 // against each other (ties broken alphabetically, exactly like before)
 export async function runSquarePass(database: DbContext, logger: Logger): Promise<BoundingBox[]> {
+	const start = Date.now();
+
 	// a square that was archived still has an `active_fill` pointing at the area it used to claim -
 	// free that area for everyone else (and stop tracking it) before looking at what's still active
 	const removed = await database.square
@@ -28,6 +32,8 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 		const boundary = await square.activeBoundary.fetch();
 		removalChanges.push(boundsOfShape(Point.unpack(boundary.shape)));
 
+		logger.log(`square ${label(square)}: archived, tombstoning its fill`);
+
 		square.activeFill = null;
 		await square.update();
 	}
@@ -39,6 +45,8 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 		.toArray();
 
 	const properties = await fetchPropertyObstacles(database);
+
+	logger.log(`squares: fetched ${squares.length} active, ${properties.length} properties, ${removed.length} just-archived`);
 
 	const items: SquareItem[] = [];
 
@@ -59,10 +67,17 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 		item.ownChanged || isDirty(item.reach, item.activeFillCreated, properties, [])
 	);
 
+	for (let item of seeds) {
+		logger.log(`square ${label(item.square)}: primary dirty (${!item.activeFillCreated ? 'no fill yet' : item.ownChanged ? 'own boundary changed' : 'property changed nearby'})`);
+	}
+
 	const candidates = expandCandidates(items, seeds, removalChanges);
+	const pulledIn = candidates.size - seeds.length;
+
+	logger.log(`squares: ${seeds.length} primary dirty, +${pulledIn} pulled in transitively (overlapping a dirty square) = ${candidates.size} candidates`);
 
 	if (!candidates.size) {
-		logger.log('squares: nothing dirty');
+		logger.log(`squares: nothing dirty, done in ${Date.now() - start}ms`);
 		return removalChanges;
 	}
 
@@ -70,6 +85,8 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 
 	const blocked = new Map<PackedPoint, true>();
 	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
+
+	logger.log(`squares: processing ${ranked.length} candidates in rank order: ${ranked.map(item => label(item.square)).join(', ')}`);
 
 	const changed: BoundingBox[] = [];
 
@@ -93,10 +110,14 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 		if (!samePlots(current, plots)) {
 			await persist(database, square, plots);
 			changed.push(reach);
+
+			logger.log(`square ${label(square)}: changed - ${filled.size.toLocaleString()}b² wanted, ${pixels.size.toLocaleString()}b² claimed across ${plots.length} plot(s), new version persisted`);
+		} else {
+			logger.log(`square ${label(square)}: recomputed, unchanged - no new version`);
 		}
 	}
 
-	logger.log(`squares: ${candidates.size} candidates, ${changed.length} changed`);
+	logger.log(`squares: done in ${(Date.now() - start).toLocaleString()}ms, ${candidates.size} candidates, ${changed.length} changed`);
 
 	return [...removalChanges, ...changed];
 }

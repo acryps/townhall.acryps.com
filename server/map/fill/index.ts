@@ -4,7 +4,7 @@ import { PackedPoint, Point } from "../../../interface/point";
 import { WorkerDispatch, WorkerHandle } from "../../worker";
 import { Task } from "../../scheduler";
 
-export abstract class Filler<SourceType> extends Task {
+export abstract class Filler<SourceType extends { name?: string }> extends Task {
 	private logger = new Logger(this.constructor.name);
 
 	cached: {
@@ -62,14 +62,18 @@ export abstract class Filler<SourceType> extends Task {
 
 		for (let item of source) {
 			const points = await this.fill(item);
+			let assigned = 0;
 
 			for (let point of points) {
 				boundaries.push(point);
 
 				if (!map.has(point)) {
 					map.set(point, item);
+					assigned++;
 				}
 			}
+
+			this.logger.log(`${item.name} ${assigned.toLocaleString()}b²`);
 		}
 
 		// remove obstacles

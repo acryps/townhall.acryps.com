@@ -74,6 +74,17 @@ export const queueStyle = () => child('ui-queue',
 
 				fontSize(rem(0.8)),
 				color(negativeColor)
+			),
+
+			child('ui-logs',
+				display('block'),
+				width(percentage(100)),
+				marginTop(rem(0.3)),
+
+				fontSize(rem(0.75)),
+				whiteSpace('pre-wrap'),
+				wordBreak('break-word'),
+				opacity(0.6)
 			)
 		)
 			.attribute('ui-state', 'disabled',

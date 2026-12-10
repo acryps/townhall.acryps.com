@@ -1,4 +1,10 @@
 import { Logger } from "@acryps/log";
+import { AsyncLocalStorage } from "async_hooks";
+
+// tracks which `Task` is currently executing, so code nested arbitrarily deep inside `Task.run()`
+// (eg. `WorkerDispatch.dispatch` piping a worker's stdout) can attribute output back to it without
+// every call site having to thread the task instance through by hand
+export const currentTask = new AsyncLocalStorage<Task>();
 
 // a task is one unit of recurring (or one-shot) background work.
 // `run()` is called by the `Scheduler` and its return value decides when it may run again:
@@ -28,6 +34,20 @@ export abstract class Task {
 	lastStartedAt?: number;
 	lastError?: string;
 
+	// most recent log lines, surfaced on the /queue page - capped so a noisy task can't grow this forever
+	private static readonly maxLogLines = 50;
+	logs: string[] = [];
+
+	// appends a line to this task's log buffer - called directly by tasks, and by `WorkerDispatch`
+	// to attribute a dispatched worker's stdout back to whichever task spawned it (see `currentTask`)
+	log(...message: any[]) {
+		this.logs.push(message.join(' '));
+
+		if (this.logs.length > Task.maxLogLines) {
+			this.logs.shift();
+		}
+	}
+
 	abstract run(): Promise<number | void>;
 }
 
@@ -43,6 +63,9 @@ export class QueuedTaskStatus {
 	nextRunAt: number | null;
 	lastStartedAt?: number;
 	lastError?: string;
+
+	// newline-joined, most recent last - see `Task.log`
+	logs: string;
 }
 
 export class Scheduler {
@@ -91,7 +114,8 @@ export class Scheduler {
 				running: task.running,
 				nextRunAt: Number.isFinite(task.nextRunAt) ? task.nextRunAt : null,
 				lastStartedAt: task.lastStartedAt,
-				lastError: task.lastError
+				lastError: task.lastError,
+				logs: task.logs.join('\n')
 			}));
 	}
 
@@ -134,7 +158,7 @@ export class Scheduler {
 
 		const logger = this.logger.task(task.name);
 
-		task.run()
+		currentTask.run(task, () => task.run())
 			.then(delay => {
 				task.nextRunAt = Date.now() + (delay || 0);
 				task.lastError = undefined;

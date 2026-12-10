@@ -659,6 +659,7 @@ export interface QueuedTaskViewModel {
 	nextRunAt: number;
 	lastStartedAt: number;
 	lastError: string;
+	logs: string;
 }
 
 export interface AssetViewModel {

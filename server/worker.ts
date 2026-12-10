@@ -4,6 +4,7 @@ import { parentPort, Worker } from "worker_threads";
 import { readFileSync } from "fs";
 import { DbSet, Entity } from "vlquery";
 import { randomBytes } from "crypto";
+import { currentTask } from "./scheduler";
 
 declare global {
 	let workerDispatchTarget: string;
@@ -67,6 +68,17 @@ export class WorkerDispatch {
 
 			worker.stdout.on('data', (chunk) => {
 				process.stdout.write(`\x1b[2m${identifier} ${chunk}\x1b[0m`);
+
+				// attribute the worker's output back to whichever task dispatched it, so it shows up on the /queue page
+				const task = currentTask.getStore();
+
+				if (task) {
+					for (let line of chunk.toString().replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
+						if (line.trim()) {
+							task.log(line.trim());
+						}
+					}
+				}
 			});
 
 			worker.stderr.on('data', (chunk) => {

@@ -8757,7 +8757,8 @@ ViewModel.mappings = {
 				running: this.$$model.running,
 				nextRunAt: this.$$model.nextRunAt,
 				lastStartedAt: this.$$model.lastStartedAt,
-				lastError: this.$$model.lastError
+				lastError: this.$$model.lastError,
+				logs: this.$$model.logs
 			}
 		};
 
@@ -8794,7 +8795,8 @@ ViewModel.mappings = {
 				running: true,
 				nextRunAt: true,
 				lastStartedAt: true,
-				lastError: true
+				lastError: true,
+				logs: true
 			};
 		};
 
@@ -8808,6 +8810,7 @@ ViewModel.mappings = {
 			"nextRunAt" in data && (item.nextRunAt = data.nextRunAt === null ? null : +data.nextRunAt);
 			"lastStartedAt" in data && (item.lastStartedAt = data.lastStartedAt === null ? null : +data.lastStartedAt);
 			"lastError" in data && (item.lastError = data.lastError === null ? null : `${data.lastError}`);
+			"logs" in data && (item.logs = data.logs === null ? null : `${data.logs}`);
 
 			return item;
 		}
@@ -8823,6 +8826,7 @@ ViewModel.mappings = {
 			"nextRunAt" in viewModel && (model.nextRunAt = viewModel.nextRunAt === null ? null : +viewModel.nextRunAt);
 			"lastStartedAt" in viewModel && (model.lastStartedAt = viewModel.lastStartedAt === null ? null : +viewModel.lastStartedAt);
 			"lastError" in viewModel && (model.lastError = viewModel.lastError === null ? null : `${viewModel.lastError}`);
+			"logs" in viewModel && (model.logs = viewModel.logs === null ? null : `${viewModel.logs}`);
 
 			return model;
 		}

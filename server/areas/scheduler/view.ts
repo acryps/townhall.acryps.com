@@ -10,4 +10,5 @@ export class QueuedTaskViewModel extends ViewModel<QueuedTaskStatus> {
 	nextRunAt;
 	lastStartedAt;
 	lastError;
+	logs;
 }

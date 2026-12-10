@@ -58,6 +58,10 @@ export class QueuePage extends Component {
 					{task.lastError && <ui-error>
 						{task.lastError}
 					</ui-error>}
+
+					{task.logs && <ui-logs>
+						{task.logs}
+					</ui-logs>}
 				</ui-task>)}
 			</ui-tasks>
 		</ui-queue>;

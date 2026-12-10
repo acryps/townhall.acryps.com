@@ -1532,6 +1532,7 @@ export class QueuedTaskViewModel {
 	nextRunAt: number;
 	lastStartedAt: number;
 	lastError: string;
+	logs: string;
 
 	private static $build(raw) {
 		const item = new QueuedTaskViewModel();
@@ -1543,6 +1544,7 @@ export class QueuedTaskViewModel {
 		raw.nextRunAt === undefined || (item.nextRunAt = raw.nextRunAt === null ? null : +raw.nextRunAt)
 		raw.lastStartedAt === undefined || (item.lastStartedAt = raw.lastStartedAt === null ? null : +raw.lastStartedAt)
 		raw.lastError === undefined || (item.lastError = raw.lastError === null ? null : `${raw.lastError}`)
+		raw.logs === undefined || (item.logs = raw.logs === null ? null : `${raw.logs}`)
 		
 		return item;
 	}

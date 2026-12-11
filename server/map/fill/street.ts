@@ -151,21 +151,24 @@ function rank(a: Street, b: Street) {
 	return b.size - a.size;
 }
 
-// 8-directional step costs - diagonal steps cost √2 so accumulated distance approximates real
-// (Euclidean) distance from the route, not just hop count
+// 8-directional step costs, all equal - a diagonal step counts the same as an orthogonal one, so the
+// expansion reaches exactly `radius` steps out in every direction uniformly (a square/diamond-ish
+// footprint, same as the brush this replaced). weighting diagonal steps as √2 (a true Euclidean
+// circle) was tried first, but a circle's radius inherently reaches less far at 45° than along the
+// axes - that's what was cutting the diagonal corners of an intersection short
 const steps = [
 	{ dx: 1, dy: 0, cost: 1 }, { dx: -1, dy: 0, cost: 1 },
 	{ dx: 0, dy: 1, cost: 1 }, { dx: 0, dy: -1, cost: 1 },
-	{ dx: 1, dy: 1, cost: Math.SQRT2 }, { dx: 1, dy: -1, cost: Math.SQRT2 },
-	{ dx: -1, dy: 1, cost: Math.SQRT2 }, { dx: -1, dy: -1, cost: Math.SQRT2 }
+	{ dx: 1, dy: 1, cost: 1 }, { dx: 1, dy: -1, cost: 1 },
+	{ dx: -1, dy: 1, cost: 1 }, { dx: -1, dy: -1, cost: 1 }
 ];
 
 // expands outward from every point on the route simultaneously, stopping at an obstacle or once
 // `radius` is reached - a point on the map is picked, it grows in every direction until it either
 // hits something in `blocked` or runs out of radius, exactly like water filling a basin bounded by
-// walls, not a geometric buffer around the line. multi-source Dijkstra (not plain BFS) because
-// diagonal steps are more "distance" than orthogonal ones - without that weighting, the claimed area
-// would be a diamond instead of a circle around a wide or fast-moving stretch of route
+// walls, not a geometric buffer around the line. this degenerates to plain multi-source BFS now that
+// every step costs the same, but is still written as a (trivial) Dijkstra so a future change back to
+// weighted costs doesn't need restructuring
 function expandFromRoute(seeds: Point[], radius: number, blocked: Map<PackedPoint, true>): Map<PackedPoint, Point> {
 	const distance = new Map<PackedPoint, number>();
 	const claimed = new Map<PackedPoint, Point>();

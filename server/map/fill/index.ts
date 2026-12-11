@@ -1,6 +1,5 @@
 import { Logger } from "@acryps/log";
 import { PackedPoint, Point } from "../../../interface/point";
-import { calculateDanwinstonShapePath } from "../../../interface/line";
 import { WorkerDispatch, WorkerHandle } from "../../worker";
 import { Task } from "../../scheduler";
 import { DbContext } from "../../managed/database";
@@ -118,30 +117,43 @@ export async function fetchPropertyObstacles(database: DbContext): Promise<Prope
 	return obstacles;
 }
 
-// a thin brush stamped along a shape's own outline - a scanline fill of a 1-pixel-wide diagonal shape
-// (eg. a plot boundary drawn at 45 degrees) only touches itself corner-to-corner on the grid, leaving
-// both orthogonal cells beside every diagonal step completely open, so anything stamped there never
-// actually lands on an obstacle pixel and reads as clear even though it's pressed right against the
-// wall. walking the outline directly (same `calculateDanwinstonShapePath` the street's own path uses)
-// and stamping a small brush at every one of those points guarantees no gap, regardless of angle -
-// consecutive outline pixels are always within 1 step of each other, so a 1-pixel halo around each
-// always overlaps the next one's halo
-const outlineBrush = Point.searchMap(1);
+// a 1-pixel-wide diagonal shape (eg. a plot boundary drawn at 45 degrees) only touches itself
+// corner-to-corner on the grid - both cells orthogonally beside a diagonal step are left completely
+// unblocked, so anything stamped there never actually lands on an obstacle pixel and reads as clear
+// even though it's pressed right against the wall. thickening every diagonal step by also blocking
+// its two orthogonal "notch" cells closes that gap.
+//
+// (an earlier version of this stamped a brush along the *entire* outline instead of just these
+// notches - that also closes the gap, but it pads every straight edge outward by a pixel too, which
+// showed up as a permanent 1-block gap between every property/square and the streets next to them.
+// streets never go through this at all for each other, which is why only property/square boundaries
+// had the gap - only diagonal steps actually need anything added, straight edges never had a gap to
+// begin with)
+function closeDiagonalGaps(pixels: Map<PackedPoint, Point>) {
+	const additions: Point[] = [];
+
+	for (let point of pixels.values()) {
+		for (let dx of [-1, 1]) {
+			for (let dy of [-1, 1]) {
+				if (pixels.has(point.copy(dx, dy).pack())) {
+					additions.push(point.copy(dx, 0), point.copy(0, dy));
+				}
+			}
+		}
+	}
+
+	for (let point of additions) {
+		pixels.set(point.pack(), point);
+	}
+}
 
 // marks every pixel of the given (already persisted) plot shapes as blocked - used to treat a
 // higher-priority tier's, or a higher-ranked same-tier peer's, current claimed area as an obstacle
 export function blockShapes(shapes: string[], into: Map<PackedPoint, true>) {
 	for (let shape of shapes) {
-		const points = Point.unpack(shape);
-		const pixels = Point.fill(points);
+		const pixels = Point.fill(Point.unpack(shape));
 
-		for (let point of calculateDanwinstonShapePath(points)) {
-			for (let offset of outlineBrush) {
-				const target = point.add(offset);
-
-				pixels.set(target.pack(), target);
-			}
-		}
+		closeDiagonalGaps(pixels);
 
 		for (let packed of pixels.keys()) {
 			into.set(packed, true);

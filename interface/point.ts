@@ -300,70 +300,163 @@ export class Point {
 		return merged;
 	}
 
-	static outline(filled: Map<string, Point>) {
-		const directions: Point[] = [
-			new Point(0, -1), new Point(1, -1),
-			new Point(1, -1), new Point(1, -1),
-			new Point(1, 0), new Point(1, 1),
-			new Point(1, 1), new Point(1, 1),
-			new Point(0, 1), new Point(-1, 1),
-			new Point(-1, 1), new Point(-1, 1),
-			new Point(-1, 0), new Point(-1, -1),
-			new Point(-1, -1), new Point(-1, -1),
-		];
+	// clockwise, starting at north - index i and (i+4)%8 are always opposite directions
+	private static readonly outlineDirections: Point[] = [
+		new Point(0, -1), new Point(1, -1), new Point(1, 0), new Point(1, 1),
+		new Point(0, 1), new Point(-1, 1), new Point(-1, 0), new Point(-1, -1)
+	];
 
-		const isBoundary = (center: Point) => {
-			for (const direction of directions) {
-				const neighbor = center.add(direction);
+	private static topmostLeftmost(points: Iterable<Point>): Point {
+		let best: Point = null;
 
-				if (!filled.has(neighbor.pack())) {
-					return true;
-				}
+		for (let point of points) {
+			if (!best || point.y < best.y || (point.y === best.y && point.x < best.x)) {
+				best = point;
 			}
+		}
 
-			return false;
-		};
+		return best;
+	}
 
-		// Find starting boundary pixel
-		const start = [...filled.values()].find(point => isBoundary(point));
-		if (!start) return [];
+	// Moore-neighbor boundary trace of one connected pixel blob, starting at `start` (must be the
+	// topmost-then-leftmost pixel of the blob - nothing is ever above or to its left, which is what
+	// guarantees it's on the boundary and gives a safe initial search direction). walks clockwise,
+	// always resuming the search one step past wherever it just arrived from - that's what makes it
+	// hug concave corners and thin one-pixel spurs correctly instead of cutting them off, unlike the
+	// previous implementation here (which used a direction table with triplicated entries and always
+	// "turned back slightly" by a fixed offset, so it only ever traced some shapes correctly by chance)
+	private static traceBoundary(filled: Map<string, Point>, start: Point): Point[] {
+		const boundary: Point[] = [start];
 
-		const outline: Point[] = [];
+		if (filled.size === 1) {
+			return boundary;
+		}
+
 		let current = start;
-		let prevDir = 0;
+		// `start` is topmost-then-leftmost, so west (and everywhere further up/left) is background -
+		// that's where we treat ourselves as having "arrived from"
+		let entryDirection = 6;
 
-		do {
-			outline.push(current);
+		const limit = filled.size * 8 + 8;
+
+		for (let step = 0; step < limit; step++) {
 			let found = false;
 
-			for (let i = 0; i < directions.length; i++) {
-				const dir = (prevDir + i) % directions.length;
-				const offset = directions[dir];
+			for (let i = 1; i <= 8; i++) {
+				const directionIndex = (entryDirection + i) % 8;
+				const neighbor = current.add(this.outlineDirections[directionIndex]);
 
-				const next = current.add(offset);
-
-				if (filled.has(next.pack())) {
-					current = next;
-					prevDir = (dir + directions.length - 3) % directions.length; // turn back slightly
+				if (filled.has(neighbor.pack())) {
+					current = neighbor;
+					// next search resumes just past the direction pointing back to where we came from
+					entryDirection = (directionIndex + 4) % 8;
 					found = true;
 
 					break;
 				}
 			}
 
-			if (outline.length > 5000) {
-				console.warn('invalid outline');
-				this.plot([...filled.values()])
-
-				return [];
-			}
-
-			if (!found) {
+			if (!found || current.pack() === start.pack()) {
 				break;
 			}
-		} while (current.pack() !== start.pack());
 
-		return outline;
+			boundary.push(current);
+		}
+
+		return boundary;
+	}
+
+	// drops boundary points that lie exactly on the straight or diagonal run between their neighbors -
+	// `calcualteDanwinstonLine` reconstructs every pixel of that run from just the two endpoints, so
+	// this only reduces the point count, it never changes the shape `Point.fill` reconstructs from it
+	private static simplifyOutline(points: Point[]) {
+		if (points.length < 3) {
+			return points;
+		}
+
+		const simplified: Point[] = [points[0]];
+
+		for (let i = 1; i < points.length; i++) {
+			const previous = simplified[simplified.length - 1];
+			const current = points[i];
+			const next = points[(i + 1) % points.length];
+
+			const incoming = new Point(Math.sign(current.x - previous.x), Math.sign(current.y - previous.y));
+			const outgoing = new Point(Math.sign(next.x - current.x), Math.sign(next.y - current.y));
+
+			if (incoming.x === outgoing.x && incoming.y === outgoing.y) {
+				continue;
+			}
+
+			simplified.push(current);
+		}
+
+		return simplified;
+	}
+
+	// traces just the outer boundary - if `filled` has an enclosed hole (eg. a small obstacle sitting
+	// entirely inside a wide street's claimed area), this silently overfills it, because there's no
+	// way to represent a hole in a single polygon here (see `outlineShapes` for why, and for the
+	// version that handles it correctly). fine for callers that only ever deal with simple shapes;
+	// anything that needs an exact round-trip on arbitrary input should use `outlineShapes` instead
+	static outline(filled: Map<string, Point>): Point[] {
+		if (!filled.size) {
+			return [];
+		}
+
+		return this.simplifyOutline(this.traceBoundary(filled, this.topmostLeftmost(filled.values())));
+	}
+
+	// like `outline`, but returns one or more hole-free polygons whose union exactly reproduces
+	// `filled`, even when it has enclosed holes - the one case `outline` can't represent.
+	//
+	// `Point.fill`'s own "make sure the outline is correct" step unconditionally Bresenham-walks every
+	// edge of whatever polygon it's given and re-adds every pixel that line touches - that's what
+	// makes a single boundary trace robust against the scanline's own row-skipping elsewhere, but it
+	// also means a hole can never be excluded by bridging it into the outer polygon: any edge that
+	// reaches into the hole to trace its boundary drags the hole's pixels straight back in. cutting
+	// the region apart at one of the hole's own columns removes the enclosure instead of trying to
+	// route around it - each half is traced (and, if it still has a hole of its own, cut again)
+	// independently, so what used to be "the other half" now reads as plain exterior from either
+	// side, and the hole has nothing left to be enclosed by. every original pixel still ends up in
+	// exactly one output shape; nothing is gained or lost, just arranged into more than one polygon
+	static outlineShapes(filled: Map<string, Point>): Point[][] {
+		if (!filled.size) {
+			return [];
+		}
+
+		const polygon = this.traceBoundary(filled, this.topmostLeftmost(filled.values()));
+		const refilled = this.fill(polygon);
+
+		let holeX: number = null;
+
+		for (let [packed, point] of refilled) {
+			if (!filled.has(packed)) {
+				holeX = point.x;
+				break;
+			}
+		}
+
+		if (holeX === null) {
+			return [this.simplifyOutline(polygon)];
+		}
+
+		const left = new Map<string, Point>();
+		const right = new Map<string, Point>();
+
+		for (let [packed, point] of filled) {
+			(point.x < holeX ? left : right).set(packed, point);
+		}
+
+		const shapes: Point[][] = [];
+
+		for (let half of [left, right]) {
+			for (let component of this.groupShapes(half)) {
+				shapes.push(...this.outlineShapes(component));
+			}
+		}
+
+		return shapes;
 	}
 
 	static fill(shape: Point[]) {

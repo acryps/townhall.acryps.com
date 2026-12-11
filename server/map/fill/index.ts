@@ -1,5 +1,6 @@
 import { Logger } from "@acryps/log";
 import { PackedPoint, Point } from "../../../interface/point";
+import { calculateDanwinstonShapePath } from "../../../interface/line";
 import { WorkerDispatch, WorkerHandle } from "../../worker";
 import { Task } from "../../scheduler";
 import { DbContext } from "../../managed/database";
@@ -94,18 +95,11 @@ export type PropertyObstacle = {
 
 // properties are a hard obstacle for every tier, and a property change is the one thing that can dirty
 // any of them directly - fetched once per run (metadata only, no pixel work) and reused by all three passes
-export async function fetchPropertyObstacles(database: DbContext, logger: Logger): Promise<PropertyObstacle[]> {
-	const start = Date.now();
-
-	logger.log('properties: starting fetch');
-
+export async function fetchPropertyObstacles(database: DbContext): Promise<PropertyObstacle[]> {
 	const properties = await database.property
 		.where(property => property.activePlotBoundaryId != null)
 		.include(property => property.activePlotBoundary)
 		.toArray();
-
-	const queried = Date.now();
-	logger.log(`properties: fetched ${properties.length} in ${queried - start}ms, starting bounds computation`);
 
 	const obstacles: PropertyObstacle[] = [];
 
@@ -121,16 +115,35 @@ export async function fetchPropertyObstacles(database: DbContext, logger: Logger
 		});
 	}
 
-	logger.log(`properties: ${properties.length} fetched in ${queried - start}ms, bounds computed in ${Date.now() - queried}ms`);
-
 	return obstacles;
 }
+
+// a thin brush stamped along a shape's own outline - a scanline fill of a 1-pixel-wide diagonal shape
+// (eg. a plot boundary drawn at 45 degrees) only touches itself corner-to-corner on the grid, leaving
+// both orthogonal cells beside every diagonal step completely open, so anything stamped there never
+// actually lands on an obstacle pixel and reads as clear even though it's pressed right against the
+// wall. walking the outline directly (same `calculateDanwinstonShapePath` the street's own path uses)
+// and stamping a small brush at every one of those points guarantees no gap, regardless of angle -
+// consecutive outline pixels are always within 1 step of each other, so a 1-pixel halo around each
+// always overlaps the next one's halo
+const outlineBrush = Point.searchMap(1);
 
 // marks every pixel of the given (already persisted) plot shapes as blocked - used to treat a
 // higher-priority tier's, or a higher-ranked same-tier peer's, current claimed area as an obstacle
 export function blockShapes(shapes: string[], into: Map<PackedPoint, true>) {
 	for (let shape of shapes) {
-		for (let packed of Point.fill(Point.unpack(shape)).keys()) {
+		const points = Point.unpack(shape);
+		const pixels = Point.fill(points);
+
+		for (let point of calculateDanwinstonShapePath(points)) {
+			for (let offset of outlineBrush) {
+				const target = point.add(offset);
+
+				pixels.set(target.pack(), target);
+			}
+		}
+
+		for (let packed of pixels.keys()) {
 			into.set(packed, true);
 		}
 	}
@@ -141,13 +154,26 @@ export type Plot = { shape: string, bounds: BoundingBox };
 // groups a fill's pixels into its disconnected parts and reduces each to its outline + bounds -
 // storing every pixel would be enormous, the outline is all `Point.fill` needs to recreate it later
 export function toPlots(pixels: Map<PackedPoint, Point>): Plot[] {
-	return Point.groupShapes(pixels)
-		.map(shape => Point.outline(shape))
-		.filter(outline => outline.length >= 3)
-		.map(outline => ({
-			shape: Point.pack(outline),
-			bounds: boundsOfShape(outline)
-		}));
+	const plots: Plot[] = [];
+
+	for (let shape of Point.groupShapes(pixels)) {
+		// `outlineShapes` (not `outline`) because a connected component here can have an enclosed
+		// hole (eg. a small obstacle sitting entirely inside a wide street's claimed area) - this is
+		// the version that represents that losslessly, as more than one polygon, instead of silently
+		// overfilling it
+		for (let outline of Point.outlineShapes(shape)) {
+			if (outline.length < 3) {
+				continue;
+			}
+
+			plots.push({
+				shape: Point.pack(outline),
+				bounds: boundsOfShape(outline)
+			});
+		}
+	}
+
+	return plots;
 }
 
 // order-independent comparison of two plot sets - used to decide whether a freshly recomputed fill
@@ -241,15 +267,9 @@ export class FillerWorkerHandle extends WorkerHandle {
 		// squares outrank everything, then streets, then water - each pass only ever looks at its own
 		// tier plus properties plus strictly-higher tiers, so dirtiness only ever flows this direction
 		// and three ordered passes are guaranteed to reach a fixed point
-		logger.log('=== square pass ===');
 		const squareChanges = await runSquarePass(database, logger);
-
-		logger.log('=== street pass ===', `(${squareChanges.length} change area(s) inherited from squares)`);
 		const streetChanges = await runStreetPass(database, logger, squareChanges);
 
-		logger.log('=== water pass ===', `(${squareChanges.length + streetChanges.length} change area(s) inherited from squares+streets)`);
 		await runWaterPass(database, logger, [...squareChanges, ...streetChanges]);
-
-		logger.log('=== filler worker done ===');
 	}
 }

@@ -1,6 +1,7 @@
 import { Logger } from "@acryps/log";
 import { BoundingBox, blockShapes, boundsOfShape, expandCandidates, fetchPropertyObstacles, isDirty, samePlots, toPlots } from ".";
 import { PackedPoint, Point } from "../../../interface/point";
+import { calculateDanwinstonShapePath } from "../../../interface/line";
 import { DbContext, FilledStreet, FilledStreetPlot, Street } from "../../managed/database";
 import { fetchActiveSquareShapes } from "./square";
 
@@ -21,14 +22,9 @@ type StreetItem = {
 };
 
 const label = (street: Street) => street.name ?? street.id;
-const heapUsed = () => `${Math.round(process.memoryUsage().heapUsed / 1024 / 1024).toLocaleString()}mb`;
 
 // streets outrank water, but lose to squares - obstacles here are properties + the current square layer
 export async function runStreetPass(database: DbContext, logger: Logger, higherTierChanges: BoundingBox[]): Promise<BoundingBox[]> {
-	const start = Date.now();
-
-	logger.log('streets: starting, fetching archived-but-not-tombstoned streets');
-
 	// a street that was archived still has an `active_fill` pointing at the area it used to claim -
 	// free that area for everyone else (and stop tracking it) before looking at what's still active
 	const removed = await database.street
@@ -43,13 +39,9 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		const route = await street.activeRoute.fetch();
 		removalChanges.push(boundsOfShape(Point.unpack(route.path), street.size * maxGrowth / 2));
 
-		logger.log(`street ${label(street)}: archived, tombstoning its fill`);
-
 		street.activeFill = null;
 		await street.update();
 	}
-
-	logger.log('streets: starting fetch of active streets');
 
 	const streets = await database.street
 		.where(street => street.deactivated == null)
@@ -57,24 +49,13 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		.include(street => street.activeFill)
 		.toArray();
 
-	const properties = await fetchPropertyObstacles(database, logger);
+	const properties = await fetchPropertyObstacles(database);
 
-	logger.log(`streets: fetched ${streets.length} active, ${properties.length} properties, ${removed.length} just-archived, ${higherTierChanges.length} change area(s) from squares, starting staleness check`);
-
-	const itemsStart = Date.now();
 	const items: StreetItem[] = [];
 
 	for (let street of streets) {
-		const itemStart = Date.now();
-
 		const route = await street.activeRoute.fetch();
 		const activeFill = street.activeFillId ? await street.activeFill.fetch() : null;
-
-		const itemTime = Date.now() - itemStart;
-
-		if (itemTime > 200) {
-			logger.log(`! street ${label(street)}: staleness lookup took ${itemTime}ms`);
-		}
 
 		const path = Point.unpack(route.path);
 		const reach = boundsOfShape(path, street.size * maxGrowth / 2);
@@ -89,46 +70,26 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 		items.push({ street, path, reach, activeFillCreated: activeFill?.created ?? null, ownChanged });
 	}
 
-	logger.log(`streets: built reach/staleness for ${items.length} items in ${Date.now() - itemsStart}ms`);
-
 	const externalChanges = [...removalChanges, ...higherTierChanges];
 
 	const seeds = items.filter(item =>
 		item.ownChanged || isDirty(item.reach, item.activeFillCreated, properties, higherTierChanges)
 	);
 
-	for (let item of seeds) {
-		const reason = !item.activeFillCreated ? 'no fill yet' : item.ownChanged ? 'own route/width changed' : 'square or property changed nearby';
-		logger.log(`street ${label(item.street)}: primary dirty (${reason})`);
-	}
-
-	const expandStart = Date.now();
 	const candidates = expandCandidates(items, seeds, externalChanges);
-	const pulledIn = candidates.size - seeds.length;
-
-	logger.log(`streets: same-tier expansion over ${items.length} items took ${Date.now() - expandStart}ms`);
-
-	logger.log(`streets: ${seeds.length} primary dirty, +${pulledIn} pulled in transitively (overlapping a dirty street) = ${candidates.size} candidates`);
 
 	if (!candidates.size) {
-		logger.log(`streets: nothing dirty, done in ${Date.now() - start}ms`);
 		return externalChanges;
 	}
 
 	const ranked = [...candidates].sort((a, b) => rank(a.street, b.street));
 
-	logger.log(`streets: processing ${ranked.length} candidates in rank order: ${ranked.map(item => label(item.street)).join(', ')}`);
-
-	const obstacleStart = Date.now();
-
 	const blocked = new Map<PackedPoint, true>();
 	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
-	blockShapes(await fetchActiveSquareShapes(database, logger), blocked);
+	blockShapes(await fetchActiveSquareShapes(database), blocked);
 
-	logger.log(`streets: obstacle layer built in ${Date.now() - obstacleStart}ms (${blocked.size.toLocaleString()}b² blocked before any street claims anything)`);
-
-	// kept separate from `blocked` per street so every street gets credit for what it actually claims
-	// across all of its own growth passes, independent of processing order within a pass
+	// kept separate from `blocked` per street so every street gets credit for what it actually claims,
+	// and so its own prior pass can be un-claimed before it re-expands (see below)
 	const pixelsByStreet = new Map<Street, Map<PackedPoint, Point>>();
 
 	for (let { street } of ranked) {
@@ -136,78 +97,45 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 	}
 
 	for (let multiplier of growthPasses) {
-		const passStart = Date.now();
-		logger.log(`streets: growth pass x${multiplier}, heap ${heapUsed()}`);
-
 		for (let { street, path } of ranked) {
-			const itemStart = Date.now();
+			const radius = (street.size * multiplier) / 2;
 
-			const baseWidth = street.size;
-			const width = baseWidth * multiplier;
-			const pixels = pixelsByStreet.get(street);
-
-			logger.log(`street ${label(street)} x${multiplier}: starting (width=${width}, ${path.length.toLocaleString()} vertices, ${blocked.size.toLocaleString()}b² already blocked)`);
-
-			let assigned = 0;
-
-			buffer(path, width, (packed, point) => {
-				if (!blocked.has(packed)) {
-					blocked.set(packed, true);
-					pixels.set(packed, point);
-					assigned++;
-				}
-			}, baseWidth);
-
-			const itemTime = Date.now() - itemStart;
-
-			logger.log(`street ${label(street)} x${multiplier}: +${assigned.toLocaleString()}b² in ${itemTime}ms (width=${width}, ${path.length.toLocaleString()} vertices, ${pixels.size.toLocaleString()}b² total so far)`);
-
-			if (itemTime > 1000) {
-				logger.log(`! street ${label(street)} x${multiplier}: took ${itemTime.toLocaleString()}ms - width=${width}, ${path.length.toLocaleString()} vertices, this is probably your slow one`);
+			// a wider pass is not a continuation of the narrower one - it has to recompute from the
+			// route out to the new radius from scratch, or it would stay stuck wherever the previous,
+			// smaller radius happened to stop. un-claiming its own prior claim first means it can't
+			// block its own re-expansion, while everything else (properties, squares, other streets
+			// already placed this pass) still can
+			for (let packed of pixelsByStreet.get(street).keys()) {
+				blocked.delete(packed);
 			}
-		}
 
-		logger.log(`streets: growth pass x${multiplier} done in ${(Date.now() - passStart).toLocaleString()}ms`);
+			const claimed = expandFromRoute(calculateDanwinstonShapePath(path, false), radius, blocked);
+
+			for (let packed of claimed.keys()) {
+				blocked.set(packed, true);
+			}
+
+			pixelsByStreet.set(street, claimed);
+		}
 	}
 
 	const changed: BoundingBox[] = [];
 
 	for (let { street, reach } of ranked) {
-		const itemStart = Date.now();
 		const pixels = pixelsByStreet.get(street);
-
-		logger.log(`street ${label(street)}: starting outline (${pixels.size.toLocaleString()}b² claimed)`);
-
 		const plots = toPlots(pixels);
-		const plottedAt = Date.now();
-		logger.log(`street ${label(street)}: outlined in ${plottedAt - itemStart}ms (${plots.length} plot(s)), starting current-version lookup`);
 
 		const current = street.activeFillId
 			? await database.filledStreetPlot.where(plot => plot.filledStreetId == street.activeFillId).toArray()
 			: [];
 
-		const comparedAt = Date.now();
-		logger.log(`street ${label(street)}: compared in ${comparedAt - plottedAt}ms (${current.length} current plot(s))`);
-
 		if (!samePlots(current, plots)) {
-			logger.log(`street ${label(street)}: starting persist (${plots.length} plot(s))`);
 			await persist(database, street, plots);
 			changed.push(reach);
-
-			logger.log(`street ${label(street)}: changed - ${pixels.size.toLocaleString()}b² claimed across ${plots.length} plot(s), new version persisted`
-				+ ` [outline ${plottedAt - itemStart}ms, compare ${comparedAt - plottedAt}ms, persist ${Date.now() - comparedAt}ms]`);
-		} else {
-			logger.log(`street ${label(street)}: recomputed, unchanged - no new version [outline ${plottedAt - itemStart}ms, compare ${comparedAt - plottedAt}ms]`);
 		}
 
-		const itemTotal = Date.now() - itemStart;
-
-		if (itemTotal > 1000) {
-			logger.log(`! street ${label(street)}: outline/persist took ${itemTotal.toLocaleString()}ms for ${pixels.size.toLocaleString()}b² across ${plots.length} plot(s)`);
-		}
+		logger.log(`street ${label(street)}: ${pixels.size.toLocaleString()}b²`);
 	}
-
-	logger.log(`streets: done in ${(Date.now() - start).toLocaleString()}ms, ${candidates.size} candidates, ${changed.length} changed, heap ${heapUsed()}`);
 
 	return [...externalChanges, ...changed];
 }
@@ -223,55 +151,135 @@ function rank(a: Street, b: Street) {
 	return b.size - a.size;
 }
 
-// rasterizes a buffered line (every pixel within `width / 2` of the polyline) directly via scanline
-// fill of each segment's own rectangle. a square is also stamped on every vertex, at `capWidth`
-// (defaulting to the full `width`) rather than always `width`, so corners aren't left with a thin
-// notch where two segment rectangles meet - that gap is always small and never needs to grow past
-// the base width, even while `width` itself is multiplied up for the wider growth passes
-function buffer(shape: Point[], width: number, onPixel: (packed: PackedPoint, point: Point) => void, capWidth = width) {
-	const halfWidth = width / 2;
-	const halfCapWidth = capWidth / 2;
+// 8-directional step costs - diagonal steps cost √2 so accumulated distance approximates real
+// (Euclidean) distance from the route, not just hop count
+const steps = [
+	{ dx: 1, dy: 0, cost: 1 }, { dx: -1, dy: 0, cost: 1 },
+	{ dx: 0, dy: 1, cost: 1 }, { dx: 0, dy: -1, cost: 1 },
+	{ dx: 1, dy: 1, cost: Math.SQRT2 }, { dx: 1, dy: -1, cost: Math.SQRT2 },
+	{ dx: -1, dy: 1, cost: Math.SQRT2 }, { dx: -1, dy: -1, cost: Math.SQRT2 }
+];
 
-	for (let vertex of shape) {
-		for (let [packed, point] of Point.fill(Point.bounding([vertex], halfCapWidth))) {
-			onPixel(packed, point);
-		}
-	}
+// expands outward from every point on the route simultaneously, stopping at an obstacle or once
+// `radius` is reached - a point on the map is picked, it grows in every direction until it either
+// hits something in `blocked` or runs out of radius, exactly like water filling a basin bounded by
+// walls, not a geometric buffer around the line. multi-source Dijkstra (not plain BFS) because
+// diagonal steps are more "distance" than orthogonal ones - without that weighting, the claimed area
+// would be a diamond instead of a circle around a wide or fast-moving stretch of route
+function expandFromRoute(seeds: Point[], radius: number, blocked: Map<PackedPoint, true>): Map<PackedPoint, Point> {
+	const distance = new Map<PackedPoint, number>();
+	const claimed = new Map<PackedPoint, Point>();
+	const heap = new MinHeap<{ point: Point, distance: number }>((a, b) => a.distance - b.distance);
 
-	for (let index = 0; index < shape.length - 1; index++) {
-		const start = shape[index];
-		const end = shape[index + 1];
+	for (let seed of seeds) {
+		const packed = seed.pack();
 
-		const dx = end.x - start.x;
-		const dy = end.y - start.y;
-		const length = Math.hypot(dx, dy);
-
-		// coincident points have no direction to offset perpendicular to - the vertex squares above already cover them
-		if (!length) {
+		if (blocked.has(packed) || distance.has(packed)) {
 			continue;
 		}
 
-		const nx = -dy / length * halfWidth;
-		const ny = dx / length * halfWidth;
+		distance.set(packed, 0);
+		heap.push({ point: seed, distance: 0 });
+	}
 
-		const quad = [
-			start.copy(nx, ny),
-			end.copy(nx, ny),
-			end.copy(-nx, -ny),
-			start.copy(-nx, -ny)
-		];
+	while (heap.size) {
+		const current = heap.pop();
+		const packed = current.point.pack();
 
-		for (let [packed, point] of Point.fill(quad)) {
-			onPixel(packed, point);
+		// a point can be queued more than once (cheaper path found later) - skip stale entries
+		if (current.distance > distance.get(packed)) {
+			continue;
 		}
+
+		claimed.set(packed, current.point);
+
+		for (let step of steps) {
+			const next = current.point.copy(step.dx, step.dy);
+			const nextPacked = next.pack();
+
+			if (blocked.has(nextPacked)) {
+				continue;
+			}
+
+			const nextDistance = current.distance + step.cost;
+
+			if (nextDistance > radius) {
+				continue;
+			}
+
+			if (!distance.has(nextPacked) || nextDistance < distance.get(nextPacked)) {
+				distance.set(nextPacked, nextDistance);
+				heap.push({ point: next, distance: nextDistance });
+			}
+		}
+	}
+
+	return claimed;
+}
+
+// minimal binary min-heap - no reuse elsewhere yet, kept local
+class MinHeap<T> {
+	private items: T[] = [];
+
+	constructor(private isLess: (a: T, b: T) => number) {}
+
+	get size() {
+		return this.items.length;
+	}
+
+	push(item: T) {
+		this.items.push(item);
+		let index = this.items.length - 1;
+
+		while (index > 0) {
+			const parent = (index - 1) >> 1;
+
+			if (this.isLess(this.items[index], this.items[parent]) >= 0) {
+				break;
+			}
+
+			[this.items[index], this.items[parent]] = [this.items[parent], this.items[index]];
+			index = parent;
+		}
+	}
+
+	pop(): T {
+		const top = this.items[0];
+		const last = this.items.pop();
+
+		if (this.items.length) {
+			this.items[0] = last;
+			let index = 0;
+
+			while (true) {
+				const left = index * 2 + 1;
+				const right = index * 2 + 2;
+				let smallest = index;
+
+				if (left < this.items.length && this.isLess(this.items[left], this.items[smallest]) < 0) {
+					smallest = left;
+				}
+
+				if (right < this.items.length && this.isLess(this.items[right], this.items[smallest]) < 0) {
+					smallest = right;
+				}
+
+				if (smallest === index) {
+					break;
+				}
+
+				[this.items[index], this.items[smallest]] = [this.items[smallest], this.items[index]];
+				index = smallest;
+			}
+		}
+
+		return top;
 	}
 }
 
 // the current street layer, as plain shapes - used by water as a higher-priority obstacle. read
 // straight from the just-committed `active_fill` rows, never recomputed
-export async function fetchActiveStreetShapes(database: DbContext, logger?: Logger): Promise<string[]> {
-	const start = Date.now();
-
+export async function fetchActiveStreetShapes(database: DbContext): Promise<string[]> {
 	const streets = await database.street
 		.where(street => street.deactivated == null)
 		.where(street => street.activeFillId != null)
@@ -280,13 +288,10 @@ export async function fetchActiveStreetShapes(database: DbContext, logger?: Logg
 	const fillIds = streets.map(street => street.activeFillId);
 
 	if (!fillIds.length) {
-		logger?.log(`street layer: 0 active streets, nothing to block`);
 		return [];
 	}
 
 	const plots = await database.filledStreetPlot.where(plot => plot.filledStreetId.includedIn(fillIds)).toArray();
-
-	logger?.log(`street layer: ${streets.length} active streets, ${plots.length} plots fetched in ${Date.now() - start}ms`);
 
 	return plots.map(plot => plot.shape);
 }
@@ -308,10 +313,10 @@ export async function fetchActiveStreetPlots(database: DbContext, area: Bounding
 
 	const plots = await database.filledStreetPlot
 		.where(plot => plot.filledStreetId.includedIn(fillIds))
-		.where(plot => plot.maximumX >= area.minimumX)
-		.where(plot => plot.minimumX <= area.maximumX)
-		.where(plot => plot.maximumY >= area.minimumY)
-		.where(plot => plot.minimumY <= area.maximumY)
+		.where(plot => plot.maximumX.valueOf() >= area.minimumX)
+		.where(plot => plot.minimumX.valueOf() <= area.maximumX)
+		.where(plot => plot.maximumY.valueOf() >= area.minimumY)
+		.where(plot => plot.minimumY.valueOf() <= area.maximumY)
 		.toArray();
 
 	return plots.map(plot => ({ item: byStreetFillId.get(plot.filledStreetId), shape: plot.shape }));

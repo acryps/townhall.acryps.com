@@ -16,10 +16,6 @@ const label = (square: Square) => square.name ?? square.id;
 // squares outrank everything else - they only ever compete against properties (a hard obstacle) and
 // against each other (ties broken alphabetically, exactly like before)
 export async function runSquarePass(database: DbContext, logger: Logger): Promise<BoundingBox[]> {
-	const start = Date.now();
-
-	logger.log('squares: starting, fetching archived-but-not-tombstoned squares');
-
 	// a square that was archived still has an `active_fill` pointing at the area it used to claim -
 	// free that area for everyone else (and stop tracking it) before looking at what's still active
 	const removed = await database.square
@@ -34,13 +30,9 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 		const boundary = await square.activeBoundary.fetch();
 		removalChanges.push(boundsOfShape(Point.unpack(boundary.shape)));
 
-		logger.log(`square ${label(square)}: archived, tombstoning its fill`);
-
 		square.activeFill = null;
 		await square.update();
 	}
-
-	logger.log('squares: starting fetch of active squares');
 
 	const squares = await database.square
 		.where(square => square.deactivated == null)
@@ -48,24 +40,13 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 		.include(square => square.activeFill)
 		.toArray();
 
-	const properties = await fetchPropertyObstacles(database, logger);
+	const properties = await fetchPropertyObstacles(database);
 
-	logger.log(`squares: fetched ${squares.length} active, ${properties.length} properties, ${removed.length} just-archived, starting staleness check`);
-
-	const itemsStart = Date.now();
 	const items: SquareItem[] = [];
 
 	for (let square of squares) {
-		const itemStart = Date.now();
-
 		const boundary = await square.activeBoundary.fetch();
 		const activeFill = square.activeFillId ? await square.activeFill.fetch() : null;
-
-		const itemTime = Date.now() - itemStart;
-
-		if (itemTime > 200) {
-			logger.log(`! square ${label(square)}: staleness lookup took ${itemTime}ms`);
-		}
 
 		items.push({
 			square,
@@ -76,26 +57,13 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 		});
 	}
 
-	logger.log(`squares: built reach/staleness for ${items.length} items in ${Date.now() - itemsStart}ms`);
-
 	const seeds = items.filter(item =>
 		item.ownChanged || isDirty(item.reach, item.activeFillCreated, properties, [])
 	);
 
-	for (let item of seeds) {
-		logger.log(`square ${label(item.square)}: primary dirty (${!item.activeFillCreated ? 'no fill yet' : item.ownChanged ? 'own boundary changed' : 'property changed nearby'})`);
-	}
-
-	const expandStart = Date.now();
 	const candidates = expandCandidates(items, seeds, removalChanges);
-	const pulledIn = candidates.size - seeds.length;
-
-	logger.log(`squares: same-tier expansion over ${items.length} items took ${Date.now() - expandStart}ms`);
-
-	logger.log(`squares: ${seeds.length} primary dirty, +${pulledIn} pulled in transitively (overlapping a dirty square) = ${candidates.size} candidates`);
 
 	if (!candidates.size) {
-		logger.log(`squares: nothing dirty, done in ${Date.now() - start}ms`);
 		return removalChanges;
 	}
 
@@ -104,15 +72,9 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 	const blocked = new Map<PackedPoint, true>();
 	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
 
-	logger.log(`squares: processing ${ranked.length} candidates in rank order: ${ranked.map(item => label(item.square)).join(', ')}`);
-
 	const changed: BoundingBox[] = [];
 
 	for (let { square, shape, reach } of ranked) {
-		const itemStart = Date.now();
-
-		logger.log(`square ${label(square)}: starting`);
-
 		const filled = Point.fill(Point.unpack(shape));
 		const pixels = new Map<PackedPoint, Point>();
 
@@ -123,51 +85,26 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 			}
 		}
 
-		const filledAt = Date.now();
-		logger.log(`square ${label(square)}: filled in ${filledAt - itemStart}ms (${filled.size.toLocaleString()}b² wanted, ${pixels.size.toLocaleString()}b² claimed), starting outline`);
-
 		const plots = toPlots(pixels);
-
-		const plottedAt = Date.now();
-		logger.log(`square ${label(square)}: outlined in ${plottedAt - filledAt}ms (${plots.length} plot(s)), starting current-version lookup`);
 
 		const current = square.activeFillId
 			? await database.filledSquarePlot.where(plot => plot.filledSquareId == square.activeFillId).toArray()
 			: [];
 
-		const comparedAt = Date.now();
-		logger.log(`square ${label(square)}: compared in ${comparedAt - plottedAt}ms (${current.length} current plot(s))`);
-
 		if (!samePlots(current, plots)) {
-			logger.log(`square ${label(square)}: starting persist (${plots.length} plot(s))`);
 			await persist(database, square, plots);
-
 			changed.push(reach);
-
-			logger.log(`square ${label(square)}: changed - ${filled.size.toLocaleString()}b² wanted, ${pixels.size.toLocaleString()}b² claimed across ${plots.length} plot(s), new version persisted`
-				+ ` [fill ${filledAt - itemStart}ms, outline ${plottedAt - filledAt}ms, compare ${comparedAt - plottedAt}ms, persist ${Date.now() - comparedAt}ms]`);
-		} else {
-			logger.log(`square ${label(square)}: recomputed, unchanged - no new version`
-				+ ` [fill ${filledAt - itemStart}ms, outline ${plottedAt - filledAt}ms, compare ${comparedAt - plottedAt}ms]`);
 		}
 
-		const itemTotal = Date.now() - itemStart;
-
-		if (itemTotal > 1000) {
-			logger.log(`! square ${label(square)}: took ${itemTotal.toLocaleString()}ms - wanted shape had ${filled.size.toLocaleString()}b², claimed ${pixels.size.toLocaleString()}b²`);
-		}
+		logger.log(`square ${label(square)}: ${pixels.size.toLocaleString()}b²`);
 	}
-
-	logger.log(`squares: done in ${(Date.now() - start).toLocaleString()}ms, ${candidates.size} candidates, ${changed.length} changed`);
 
 	return [...removalChanges, ...changed];
 }
 
 // the current square layer, as plain shapes - used by street/water as a higher-priority obstacle.
 // read straight from the just-committed `active_fill` rows, never recomputed
-export async function fetchActiveSquareShapes(database: DbContext, logger?: Logger): Promise<string[]> {
-	const start = Date.now();
-
+export async function fetchActiveSquareShapes(database: DbContext): Promise<string[]> {
 	const squares = await database.square
 		.where(square => square.deactivated == null)
 		.where(square => square.activeFillId != null)
@@ -176,13 +113,10 @@ export async function fetchActiveSquareShapes(database: DbContext, logger?: Logg
 	const fillIds = squares.map(square => square.activeFillId);
 
 	if (!fillIds.length) {
-		logger?.log(`square layer: 0 active squares, nothing to block`);
 		return [];
 	}
 
 	const plots = await database.filledSquarePlot.where(plot => plot.filledSquareId.includedIn(fillIds)).toArray();
-
-	logger?.log(`square layer: ${squares.length} active squares, ${plots.length} plots fetched in ${Date.now() - start}ms`);
 
 	return plots.map(plot => plot.shape);
 }
@@ -204,10 +138,10 @@ export async function fetchActiveSquarePlots(database: DbContext, area: Bounding
 
 	const plots = await database.filledSquarePlot
 		.where(plot => plot.filledSquareId.includedIn(fillIds))
-		.where(plot => plot.maximumX >= area.minimumX)
-		.where(plot => plot.minimumX <= area.maximumX)
-		.where(plot => plot.maximumY >= area.minimumY)
-		.where(plot => plot.minimumY <= area.maximumY)
+		.where(plot => plot.maximumX.valueOf() >= area.minimumX)
+		.where(plot => plot.minimumX.valueOf() <= area.maximumX)
+		.where(plot => plot.maximumY.valueOf() >= area.minimumY)
+		.where(plot => plot.minimumY.valueOf() <= area.maximumY)
 		.toArray();
 
 	return plots.map(plot => ({ item: bySquareFillId.get(plot.filledSquareId), shape: plot.shape }));

@@ -19,29 +19,14 @@ const label = (waterBody: WaterBody) => waterBody.name ?? waterBody.id;
 // + the current street layer. water bodies don't have a `deactivated` flag (only their areas do), so
 // there's no removal/tombstone step here - an area being archived is just a normal "own change"
 export async function runWaterPass(database: DbContext, logger: Logger, higherTierChanges: BoundingBox[]): Promise<BoundingBox[]> {
-	const start = Date.now();
-
-	logger.log('water bodies: starting fetch');
-
 	const waterBodies = await database.waterBody.toArray();
-	const properties = await fetchPropertyObstacles(database, logger);
+	const properties = await fetchPropertyObstacles(database);
 
-	logger.log(`water bodies: fetched ${waterBodies.length}, ${properties.length} properties, ${higherTierChanges.length} change area(s) from squares+streets, starting staleness check`);
-
-	const itemsStart = Date.now();
 	const items: WaterBodyItem[] = [];
 
 	for (let waterBody of waterBodies) {
-		const itemStart = Date.now();
-
 		const areas = await waterBody.areas.toArray();
 		const activeFill = waterBody.activeFillId ? await waterBody.activeFill.fetch() : null;
-
-		const itemTime = Date.now() - itemStart;
-
-		if (itemTime > 200) {
-			logger.log(`! water body ${label(waterBody)}: staleness lookup took ${itemTime}ms`);
-		}
 
 		// reach covers every area, even just-archived ones - an area that was just removed still
 		// needs to be considered "this body's territory" for one more pass, so neighbors reconsider it
@@ -54,57 +39,32 @@ export async function runWaterPass(database: DbContext, logger: Logger, higherTi
 		);
 
 		if (!reach) {
-			logger.log(`water body ${label(waterBody)}: no areas, skipping`);
 			continue;
 		}
 
 		items.push({ waterBody, areas, reach, activeFillCreated: activeFill?.created ?? null, ownChanged });
 	}
 
-	logger.log(`water bodies: built reach/staleness for ${items.length} items in ${Date.now() - itemsStart}ms`);
-
 	const seeds = items.filter(item =>
 		item.ownChanged || isDirty(item.reach, item.activeFillCreated, properties, higherTierChanges)
 	);
 
-	for (let item of seeds) {
-		const reason = !item.activeFillCreated ? 'no fill yet' : item.ownChanged ? 'own area added/archived' : 'square, street or property changed nearby';
-		logger.log(`water body ${label(item.waterBody)}: primary dirty (${reason})`);
-	}
-
-	const expandStart = Date.now();
 	const candidates = expandCandidates(items, seeds, higherTierChanges);
-	const pulledIn = candidates.size - seeds.length;
-
-	logger.log(`water bodies: same-tier expansion over ${items.length} items took ${Date.now() - expandStart}ms`);
-
-	logger.log(`water bodies: ${seeds.length} primary dirty, +${pulledIn} pulled in transitively (overlapping a dirty water body) = ${candidates.size} candidates`);
 
 	if (!candidates.size) {
-		logger.log(`water bodies: nothing dirty, done in ${Date.now() - start}ms`);
 		return [];
 	}
 
 	const ranked = [...candidates].sort((a, b) => a.waterBody.name?.localeCompare(b.waterBody.name));
 
-	logger.log(`water bodies: processing ${ranked.length} candidates in rank order: ${ranked.map(item => label(item.waterBody)).join(', ')}`);
-
-	const obstacleStart = Date.now();
-
 	const blocked = new Map<PackedPoint, true>();
 	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
-	blockShapes(await fetchActiveSquareShapes(database, logger), blocked);
-	blockShapes(await fetchActiveStreetShapes(database, logger), blocked);
-
-	logger.log(`water bodies: obstacle layer built in ${Date.now() - obstacleStart}ms (${blocked.size.toLocaleString()}b² blocked before any water body claims anything)`);
+	blockShapes(await fetchActiveSquareShapes(database), blocked);
+	blockShapes(await fetchActiveStreetShapes(database), blocked);
 
 	const changed: BoundingBox[] = [];
 
 	for (let { waterBody, areas, reach } of ranked) {
-		const itemStart = Date.now();
-
-		logger.log(`water body ${label(waterBody)}: starting (${areas.filter(area => !area.archived).length} active area(s))`);
-
 		const pixels = new Map<PackedPoint, Point>();
 
 		for (let area of areas) {
@@ -123,40 +83,19 @@ export async function runWaterPass(database: DbContext, logger: Logger, higherTi
 			blocked.set(packed, true);
 		}
 
-		const filledAt = Date.now();
-		logger.log(`water body ${label(waterBody)}: filled in ${filledAt - itemStart}ms (${pixels.size.toLocaleString()}b² claimed), starting outline`);
-
 		const plots = toPlots(pixels);
-		const plottedAt = Date.now();
-		logger.log(`water body ${label(waterBody)}: outlined in ${plottedAt - filledAt}ms (${plots.length} plot(s)), starting current-version lookup`);
 
 		const current = waterBody.activeFillId
 			? await database.filledWaterBodyPlot.where(plot => plot.filledWaterBodyId == waterBody.activeFillId).toArray()
 			: [];
 
-		const comparedAt = Date.now();
-		logger.log(`water body ${label(waterBody)}: compared in ${comparedAt - plottedAt}ms (${current.length} current plot(s))`);
-
 		if (!samePlots(current, plots)) {
-			logger.log(`water body ${label(waterBody)}: starting persist (${plots.length} plot(s))`);
 			await persist(database, waterBody, plots);
 			changed.push(reach);
-
-			logger.log(`water body ${label(waterBody)}: changed - ${pixels.size.toLocaleString()}b² claimed across ${plots.length} plot(s), new version persisted`
-				+ ` [fill ${filledAt - itemStart}ms, outline ${plottedAt - filledAt}ms, compare ${comparedAt - plottedAt}ms, persist ${Date.now() - comparedAt}ms]`);
-		} else {
-			logger.log(`water body ${label(waterBody)}: recomputed, unchanged - no new version`
-				+ ` [fill ${filledAt - itemStart}ms, outline ${plottedAt - filledAt}ms, compare ${comparedAt - plottedAt}ms]`);
 		}
 
-		const itemTotal = Date.now() - itemStart;
-
-		if (itemTotal > 1000) {
-			logger.log(`! water body ${label(waterBody)}: took ${itemTotal.toLocaleString()}ms - ${areas.length} area(s), ${pixels.size.toLocaleString()}b² claimed`);
-		}
+		logger.log(`water body ${label(waterBody)}: ${pixels.size.toLocaleString()}b²`);
 	}
-
-	logger.log(`water bodies: done in ${(Date.now() - start).toLocaleString()}ms, ${candidates.size} candidates, ${changed.length} changed`);
 
 	return changed;
 }
@@ -177,10 +116,10 @@ export async function fetchActiveWaterBodyPlots(database: DbContext, area: Bound
 
 	const plots = await database.filledWaterBodyPlot
 		.where(plot => plot.filledWaterBodyId.includedIn(fillIds))
-		.where(plot => plot.maximumX >= area.minimumX)
-		.where(plot => plot.minimumX <= area.maximumX)
-		.where(plot => plot.maximumY >= area.minimumY)
-		.where(plot => plot.minimumY <= area.maximumY)
+		.where(plot => plot.maximumX.valueOf() >= area.minimumX)
+		.where(plot => plot.minimumX.valueOf() <= area.maximumX)
+		.where(plot => plot.maximumY.valueOf() >= area.minimumY)
+		.where(plot => plot.minimumY.valueOf() <= area.maximumY)
 		.toArray();
 
 	return plots.map(plot => ({ item: byWaterBodyFillId.get(plot.filledWaterBodyId), shape: plot.shape }));

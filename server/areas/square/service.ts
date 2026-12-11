@@ -1,7 +1,7 @@
 import { Service } from "vlserver";
 import { DbContext, Square, SquareBoundary } from "../../managed/database";
 import { Point } from "../../../interface/point";
-import { SquareViewModel } from "../square.view";
+import { SquareFillHistoryModel, SquareViewModel } from "../square.view";
 import { FillerTask } from "../../map/fill";
 
 export class SquareService extends Service {
@@ -14,6 +14,12 @@ export class SquareService extends Service {
 	async getSquare(tag: string) {
 		return new SquareViewModel(
 			await this.database.square.first(square => square.tag.valueOf() == tag)
+		);
+	}
+
+	async getFillHistory(id: string) {
+		return new SquareFillHistoryModel(
+			await this.database.square.find(id)
 		);
 	}
 

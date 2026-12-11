@@ -1,7 +1,7 @@
 import { Service } from "vlserver";
 import { DbContext, WaterBody, WaterBodyArea } from "../../managed/database";
 import { Point } from "../../../interface/point";
-import { WaterBodyViewModel } from "../water-body.view";
+import { WaterBodyFillHistoryModel, WaterBodyViewModel } from "../water-body.view";
 import { FillerTask } from "../../map/fill";
 
 export class WaterBodyService extends Service {
@@ -14,6 +14,12 @@ export class WaterBodyService extends Service {
 	async getWaterBody(tag: string) {
 		return new WaterBodyViewModel(
 			await this.database.waterBody.first(water => water.tag.valueOf() == tag)
+		);
+	}
+
+	async getFillHistory(id: string) {
+		return new WaterBodyFillHistoryModel(
+			await this.database.waterBody.find(id)
 		);
 	}
 

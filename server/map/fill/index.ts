@@ -148,16 +148,84 @@ function closeDiagonalGaps(pixels: Map<PackedPoint, Point>) {
 }
 
 // marks every pixel of the given (already persisted) plot shapes as blocked - used to treat a
-// higher-priority tier's, or a higher-ranked same-tier peer's, current claimed area as an obstacle
-export function blockShapes(shapes: string[], into: Map<PackedPoint, true>) {
+// higher-priority tier's, or a higher-ranked same-tier peer's, current claimed area as an obstacle.
+//
+// `closeGaps` defaults to on (needed by square/water, which just scanline-fill their own shape and
+// check `blocked` pixel-by-pixel - padding is the only way to stop a diagonal slip-through for them).
+// the street pass turns it off: its expansion is a proper pathfind now, which has its own "don't cut
+// corners" rule (see `expandFromRoute`) that blocks the exact same slip-through with zero padding -
+// stacking both would leave the padding's extra cells still marked blocked, which is what was
+// causing streets to stop one short of a diagonal wall
+export function blockShapes(shapes: string[], into: Map<PackedPoint, true>, closeGaps = true) {
 	for (let shape of shapes) {
 		const pixels = Point.fill(Point.unpack(shape));
 
-		closeDiagonalGaps(pixels);
+		if (closeGaps) {
+			closeDiagonalGaps(pixels);
+		}
 
 		for (let packed of pixels.keys()) {
 			into.set(packed, true);
 		}
+	}
+}
+
+const orthogonalOffsets = [
+	{ dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 }
+];
+
+// every pass here is bounded by something discrete (a street's radius cutoff, an obstacle's own
+// diagonal-notch padding) that approximates what's really a smooth boundary - which can leave a
+// single pixel unclaimed immediately next to that boundary, on both the fill's own side and the
+// obstacle's side, even though it's clearly "within" the shape visually. normally invisible (the
+// pixel just blends into whatever's beyond it too), but it shows up as a real hole exactly when
+// it gets pinched between this item and a *different* type's obstacle on the other sides - hence
+// called after each tier's own fill, against that tier's own `blocked` map. closes any unclaimed,
+// unblocked cell with at least 3 of its 4 orthogonal neighbors already claimed or blocked -
+// propagates in case closing one pocket exposes a neighboring one, but stays strictly local since
+// it only ever grows into cells already walled in on 3 sides
+export function closePockets(claimed: Map<PackedPoint, Point>, blocked: Map<PackedPoint, true>) {
+	let frontier = new Set<PackedPoint>();
+
+	for (let point of claimed.values()) {
+		for (let offset of orthogonalOffsets) {
+			const packed = point.copy(offset.dx, offset.dy).pack();
+
+			if (!claimed.has(packed) && !blocked.has(packed)) {
+				frontier.add(packed);
+			}
+		}
+	}
+
+	while (frontier.size) {
+		const next = new Set<PackedPoint>();
+
+		for (let packed of frontier) {
+			if (claimed.has(packed) || blocked.has(packed)) {
+				continue;
+			}
+
+			const point = Point.unpackSingle(packed);
+
+			const surrounded = orthogonalOffsets.filter(offset => {
+				const neighborPacked = point.copy(offset.dx, offset.dy).pack();
+				return claimed.has(neighborPacked) || blocked.has(neighborPacked);
+			}).length;
+
+			if (surrounded >= 3) {
+				claimed.set(packed, point);
+
+				for (let offset of orthogonalOffsets) {
+					const neighborPacked = point.copy(offset.dx, offset.dy).pack();
+
+					if (!claimed.has(neighborPacked) && !blocked.has(neighborPacked)) {
+						next.add(neighborPacked);
+					}
+				}
+			}
+		}
+
+		frontier = next;
 	}
 }
 

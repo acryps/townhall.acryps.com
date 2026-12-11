@@ -362,6 +362,45 @@ export class SquareBoundarySummaryModel {
 	}
 }
 
+export class FilledSquarePlotModel {
+	shape: string;
+
+	private static $build(raw) {
+		const item = new FilledSquarePlotModel();
+		raw.shape === undefined || (item.shape = raw.shape === null ? null : `${raw.shape}`)
+		
+		return item;
+	}
+}
+
+export class FilledSquareSummaryModel {
+	plots: FilledSquarePlotModel[];
+	created: Date;
+	id: string;
+
+	private static $build(raw) {
+		const item = new FilledSquareSummaryModel();
+		raw.plots === undefined || (item.plots = raw.plots ? raw.plots.map(i => FilledSquarePlotModel["$build"](i)) : null)
+		raw.created === undefined || (item.created = raw.created ? new Date(raw.created) : null)
+		raw.id === undefined || (item.id = raw.id === null ? null : `${raw.id}`)
+		
+		return item;
+	}
+}
+
+export class SquareFillHistoryModel {
+	fills: FilledSquareSummaryModel[];
+	activeFillId: string;
+
+	private static $build(raw) {
+		const item = new SquareFillHistoryModel();
+		raw.fills === undefined || (item.fills = raw.fills ? raw.fills.map(i => FilledSquareSummaryModel["$build"](i)) : null)
+		raw.activeFillId === undefined || (item.activeFillId = raw.activeFillId === null ? null : `${raw.activeFillId}`)
+		
+		return item;
+	}
+}
+
 export class StreetViewModel {
 	routes: StreetRouteSummaryModel[];
 	activeRouteId: string;
@@ -400,6 +439,45 @@ export class StreetRouteSummaryModel {
 	}
 }
 
+export class FilledStreetPlotModel {
+	shape: string;
+
+	private static $build(raw) {
+		const item = new FilledStreetPlotModel();
+		raw.shape === undefined || (item.shape = raw.shape === null ? null : `${raw.shape}`)
+		
+		return item;
+	}
+}
+
+export class FilledStreetSummaryModel {
+	plots: FilledStreetPlotModel[];
+	created: Date;
+	id: string;
+
+	private static $build(raw) {
+		const item = new FilledStreetSummaryModel();
+		raw.plots === undefined || (item.plots = raw.plots ? raw.plots.map(i => FilledStreetPlotModel["$build"](i)) : null)
+		raw.created === undefined || (item.created = raw.created ? new Date(raw.created) : null)
+		raw.id === undefined || (item.id = raw.id === null ? null : `${raw.id}`)
+		
+		return item;
+	}
+}
+
+export class StreetFillHistoryModel {
+	fills: FilledStreetSummaryModel[];
+	activeFillId: string;
+
+	private static $build(raw) {
+		const item = new StreetFillHistoryModel();
+		raw.fills === undefined || (item.fills = raw.fills ? raw.fills.map(i => FilledStreetSummaryModel["$build"](i)) : null)
+		raw.activeFillId === undefined || (item.activeFillId = raw.activeFillId === null ? null : `${raw.activeFillId}`)
+		
+		return item;
+	}
+}
+
 export class WaterBodyViewModel {
 	areas: WaterBodyAreaViewModel[];
 	id: string;
@@ -429,6 +507,45 @@ export class WaterBodyAreaViewModel {
 		raw.created === undefined || (item.created = raw.created ? new Date(raw.created) : null)
 		raw.id === undefined || (item.id = raw.id === null ? null : `${raw.id}`)
 		raw.shape === undefined || (item.shape = raw.shape === null ? null : `${raw.shape}`)
+		
+		return item;
+	}
+}
+
+export class FilledWaterBodyPlotModel {
+	shape: string;
+
+	private static $build(raw) {
+		const item = new FilledWaterBodyPlotModel();
+		raw.shape === undefined || (item.shape = raw.shape === null ? null : `${raw.shape}`)
+		
+		return item;
+	}
+}
+
+export class FilledWaterBodySummaryModel {
+	plots: FilledWaterBodyPlotModel[];
+	created: Date;
+	id: string;
+
+	private static $build(raw) {
+		const item = new FilledWaterBodySummaryModel();
+		raw.plots === undefined || (item.plots = raw.plots ? raw.plots.map(i => FilledWaterBodyPlotModel["$build"](i)) : null)
+		raw.created === undefined || (item.created = raw.created ? new Date(raw.created) : null)
+		raw.id === undefined || (item.id = raw.id === null ? null : `${raw.id}`)
+		
+		return item;
+	}
+}
+
+export class WaterBodyFillHistoryModel {
+	fills: FilledWaterBodySummaryModel[];
+	activeFillId: string;
+
+	private static $build(raw) {
+		const item = new WaterBodyFillHistoryModel();
+		raw.fills === undefined || (item.fills = raw.fills ? raw.fills.map(i => FilledWaterBodySummaryModel["$build"](i)) : null)
+		raw.activeFillId === undefined || (item.activeFillId = raw.activeFillId === null ? null : `${raw.activeFillId}`)
 		
 		return item;
 	}
@@ -5539,6 +5656,27 @@ export class SquareService {
 		});
 	}
 
+	async getFillHistory(id: string): Promise<SquareFillHistoryModel> {
+		const $data = new FormData();
+		$data.append("B3amZvdDExdmZzc2FxOGYzb2NmdWQzcH", Service.stringify(id))
+
+		return await fetch(Service.toURL("RhNz82MWYwY2VtYmU0NXFrcXlqMHtsMm"), {
+			method: "post",
+			credentials: "include",
+			body: $data
+		}).then(res => res.json()).then(r => {
+			if ("data" in r) {
+				const d = r.data;
+
+				return d === null ? null : SquareFillHistoryModel["$build"](d);
+			} else if ("aborted" in r) {
+				throw new Error("request aborted by server");
+			} else if ("error" in r) {
+				throw new Error(r.error);
+			}
+		});
+	}
+
 	async createSquare(shape: string, name: string): Promise<string> {
 		const $data = new FormData();
 		$data.append("YyemZ0b2AycTlraDFkbzRzbzU3d3VyZD", Service.stringify(shape))
@@ -5635,6 +5773,27 @@ export class StreetService {
 				const d = r.data;
 
 				return d === null ? null : StreetViewModel["$build"](d);
+			} else if ("aborted" in r) {
+				throw new Error("request aborted by server");
+			} else if ("error" in r) {
+				throw new Error(r.error);
+			}
+		});
+	}
+
+	async getFillHistory(id: string): Promise<StreetFillHistoryModel> {
+		const $data = new FormData();
+		$data.append("s5NHVwN3I0ZHNzZ2U3ZWM3Z3w5b3M5b2", Service.stringify(id))
+
+		return await fetch(Service.toURL("N4Y3owY2N1eDd5eDpveDMyMXB2NmY2ZW"), {
+			method: "post",
+			credentials: "include",
+			body: $data
+		}).then(res => res.json()).then(r => {
+			if ("data" in r) {
+				const d = r.data;
+
+				return d === null ? null : StreetFillHistoryModel["$build"](d);
 			} else if ("aborted" in r) {
 				throw new Error("request aborted by server");
 			} else if ("error" in r) {
@@ -6301,6 +6460,27 @@ export class WaterBodyService {
 				const d = r.data;
 
 				return d === null ? null : WaterBodyViewModel["$build"](d);
+			} else if ("aborted" in r) {
+				throw new Error("request aborted by server");
+			} else if ("error" in r) {
+				throw new Error(r.error);
+			}
+		});
+	}
+
+	async getFillHistory(id: string): Promise<WaterBodyFillHistoryModel> {
+		const $data = new FormData();
+		$data.append("dodGRzd2F6aDJ3c3xzamFpaDs2ZGQ0bX", Service.stringify(id))
+
+		return await fetch(Service.toURL("xjYmFidWV3dzlwNnB6b3QwcXZibzFlbX"), {
+			method: "post",
+			credentials: "include",
+			body: $data
+		}).then(res => res.json()).then(r => {
+			if ("data" in r) {
+				const d = r.data;
+
+				return d === null ? null : WaterBodyFillHistoryModel["$build"](d);
 			} else if ("aborted" in r) {
 				throw new Error("request aborted by server");
 			} else if ("error" in r) {

@@ -1,5 +1,5 @@
 import { Logger } from "@acryps/log";
-import { BoundingBox, blockShapes, boundsOfShape, expandCandidates, fetchPropertyObstacles, isDirty, samePlots, toPlots } from ".";
+import { BoundingBox, blockShapes, boundsOfShape, closePockets, expandCandidates, fetchPropertyObstacles, isDirty, samePlots, toPlots } from ".";
 import { PackedPoint, Point } from "../../../interface/point";
 import { DbContext, FilledWaterBody, FilledWaterBodyPlot, WaterBody, WaterBodyArea } from "../../managed/database";
 import { fetchActiveSquareShapes } from "./square";
@@ -78,6 +78,8 @@ export async function runWaterPass(database: DbContext, logger: Logger, higherTi
 				}
 			}
 		}
+
+		closePockets(pixels, blocked);
 
 		for (let packed of pixels.keys()) {
 			blocked.set(packed, true);

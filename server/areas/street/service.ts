@@ -1,6 +1,6 @@
 import { Service } from "vlserver";
 import { DbContext, PlotBoundary, Street, StreetRoute } from "../../managed/database";
-import { StreetViewModel } from "../street.view";
+import { StreetFillHistoryModel, StreetViewModel } from "../street.view";
 import { Point } from "../../../interface/point";
 import { PlotBoundaryShapeModel } from "../property/plot";
 import { FillerTask } from "../../map/fill";
@@ -14,6 +14,12 @@ export class StreetService extends Service {
 
 	async getStreet(id: string) {
 		return new StreetViewModel(
+			await this.database.street.find(id)
+		);
+	}
+
+	async getFillHistory(id: string) {
+		return new StreetFillHistoryModel(
 			await this.database.street.find(id)
 		);
 	}

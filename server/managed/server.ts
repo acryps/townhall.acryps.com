@@ -148,10 +148,12 @@ import { QueuedTaskViewModel } from "././../areas/scheduler/view";
 import { SchedulerService } from "././../areas/scheduler/service";
 import { Square } from "././database";
 import { SquareBoundary } from "././database";
+import { SquareFillHistoryModel } from "././../areas/square.view";
 import { SquareViewModel } from "././../areas/square.view";
 import { SquareService } from "././../areas/square/service";
 import { Street } from "././database";
 import { StreetRoute } from "././database";
+import { StreetFillHistoryModel } from "././../areas/street.view";
 import { PlotBoundaryShapeModel } from "././../areas/property/plot";
 import { StreetService } from "././../areas/street/service";
 import { ValuationViewModel } from "././../areas/trade/valuation.view";
@@ -176,6 +178,7 @@ import { VoteViewModel } from "././../areas/vote/vote";
 import { VoteService } from "././../areas/vote/service";
 import { WaterBody } from "././database";
 import { WaterBodyArea } from "././database";
+import { WaterBodyFillHistoryModel } from "././../areas/water-body.view";
 import { WaterBodyService } from "././../areas/water-body/service";
 import { Lore } from "././database";
 import { LoreProposal } from "././database";
@@ -194,8 +197,14 @@ import { OfficeSummaryModel } from "./../areas/company.view";
 import { OfficeCapacityViewModel } from "./../areas/company.view";
 import { TenantViewModel } from "./../areas/property.view";
 import { SquareBoundarySummaryModel } from "./../areas/square.view";
+import { FilledSquarePlotModel } from "./../areas/square.view";
+import { FilledSquareSummaryModel } from "./../areas/square.view";
 import { StreetRouteSummaryModel } from "./../areas/street.view";
+import { FilledStreetPlotModel } from "./../areas/street.view";
+import { FilledStreetSummaryModel } from "./../areas/street.view";
 import { WaterBodyAreaViewModel } from "./../areas/water-body.view";
+import { FilledWaterBodyPlotModel } from "./../areas/water-body.view";
+import { FilledWaterBodySummaryModel } from "./../areas/water-body.view";
 import { WorkOfferSummaryModel } from "./../areas/work";
 import { WorkContractSummaryModel } from "./../areas/work";
 import { BoroughBoundaryShapeModel } from "./../areas/borough/boundary";
@@ -238,6 +247,12 @@ import { Bridge } from "./../managed/database";
 import { HistoryEntry } from "./../history";
 import { Player } from "./../managed/database";
 import { PropertyType } from "./../managed/database";
+import { FilledSquarePlot } from "./../managed/database";
+import { FilledSquare } from "./../managed/database";
+import { FilledStreetPlot } from "./../managed/database";
+import { FilledStreet } from "./../managed/database";
+import { FilledWaterBodyPlot } from "./../managed/database";
+import { FilledWaterBody } from "./../managed/database";
 import { WorkOffer } from "./../managed/database";
 import { WorkContract } from "./../managed/database";
 import { City } from "./../managed/database";
@@ -1940,6 +1955,17 @@ export class ManagedServer extends BaseServer {
 		);
 
 		this.expose(
+			"RhNz82MWYwY2VtYmU0NXFrcXlqMHtsMm",
+			{
+			"B3amZvdDExdmZzc2FxOGYzb2NmdWQzcH": { type: "string", isArray: false, isOptional: false }
+			},
+			inject => inject.construct(SquareService),
+			(controller, params) => controller.getFillHistory(
+				params["B3amZvdDExdmZzc2FxOGYzb2NmdWQzcH"]
+			)
+		);
+
+		this.expose(
 			"g0eWd3YTJtMDFnam1lank0NWZ2YXU1MG",
 			{
 			"YyemZ0b2AycTlraDFkbzRzbzU3d3VyZD": { type: "string", isArray: false, isOptional: false },
@@ -1997,6 +2023,17 @@ export class ManagedServer extends BaseServer {
 			inject => inject.construct(StreetService),
 			(controller, params) => controller.getStreet(
 				params["dkY3R1cnN0eDFybWVyaWg3cXxnMWJscG"]
+			)
+		);
+
+		this.expose(
+			"N4Y3owY2N1eDd5eDpveDMyMXB2NmY2ZW",
+			{
+			"s5NHVwN3I0ZHNzZ2U3ZWM3Z3w5b3M5b2": { type: "string", isArray: false, isOptional: false }
+			},
+			inject => inject.construct(StreetService),
+			(controller, params) => controller.getFillHistory(
+				params["s5NHVwN3I0ZHNzZ2U3ZWM3Z3w5b3M5b2"]
 			)
 		);
 
@@ -2367,6 +2404,17 @@ export class ManagedServer extends BaseServer {
 			inject => inject.construct(WaterBodyService),
 			(controller, params) => controller.getWaterBody(
 				params["F2enx1eWdqMGZqZGQ1eTdjbjRreGRldz"]
+			)
+		);
+
+		this.expose(
+			"xjYmFidWV3dzlwNnB6b3QwcXZibzFlbX",
+			{
+			"dodGRzd2F6aDJ3c3xzamFpaDs2ZGQ0bX": { type: "string", isArray: false, isOptional: false }
+			},
+			inject => inject.construct(WaterBodyService),
+			(controller, params) => controller.getFillHistory(
+				params["dodGRzd2F6aDJ3c3xzamFpaDs2ZGQ0bX"]
 			)
 		);
 
@@ -3957,6 +4005,190 @@ ViewModel.mappings = {
 			return model;
 		}
 	},
+	[FilledSquarePlotModel.name]: class ComposedFilledSquarePlotModel extends FilledSquarePlotModel {
+		async map() {
+			return {
+				shape: this.$$model.shape
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				shape: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new FilledSquarePlotModel(null);
+			"shape" in data && (item.shape = data.shape === null ? null : `${data.shape}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: FilledSquarePlotModel) {
+			const model = new FilledSquarePlot();
+			
+			"shape" in viewModel && (model.shape = viewModel.shape === null ? null : `${viewModel.shape}`);
+
+			return model;
+		}
+	},
+	[FilledSquareSummaryModel.name]: class ComposedFilledSquareSummaryModel extends FilledSquareSummaryModel {
+		async map() {
+			return {
+				plots: (await this.$$model.plots.includeTree(ViewModel.mappings[FilledSquarePlotModel.name].items).toArray()).map(item => new FilledSquarePlotModel(item)),
+				created: this.$$model.created,
+				id: this.$$model.id
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				get plots() {
+					return ViewModel.mappings[FilledSquarePlotModel.name].getPrefetchingProperties(
+						level,
+						[...parents, "plots-FilledSquareSummaryModel"]
+					);
+				},
+				created: true,
+				id: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new FilledSquareSummaryModel(null);
+			"plots" in data && (item.plots = data.plots && [...data.plots].map(i => ViewModel.mappings[FilledSquarePlotModel.name].toViewModel(i)));
+			"created" in data && (item.created = data.created === null ? null : new Date(data.created));
+			"id" in data && (item.id = data.id === null ? null : `${data.id}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: FilledSquareSummaryModel) {
+			let model: FilledSquare;
+			
+			if (viewModel.id) {
+				model = await ViewModel.globalFetchingContext.findSet(FilledSquare).find(viewModel.id)
+			} else {
+				model = new FilledSquare();
+			}
+			
+			"plots" in viewModel && (null);
+			"created" in viewModel && (model.created = viewModel.created === null ? null : new Date(viewModel.created));
+			"id" in viewModel && (model.id = viewModel.id === null ? null : `${viewModel.id}`);
+
+			return model;
+		}
+	},
+	[SquareFillHistoryModel.name]: class ComposedSquareFillHistoryModel extends SquareFillHistoryModel {
+		async map() {
+			return {
+				fills: (await this.$$model.fills.includeTree(ViewModel.mappings[FilledSquareSummaryModel.name].items).toArray()).map(item => new FilledSquareSummaryModel(item)),
+				activeFillId: this.$$model.activeFillId
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				get fills() {
+					return ViewModel.mappings[FilledSquareSummaryModel.name].getPrefetchingProperties(
+						level,
+						[...parents, "fills-SquareFillHistoryModel"]
+					);
+				},
+				activeFillId: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new SquareFillHistoryModel(null);
+			"fills" in data && (item.fills = data.fills && [...data.fills].map(i => ViewModel.mappings[FilledSquareSummaryModel.name].toViewModel(i)));
+			"activeFillId" in data && (item.activeFillId = data.activeFillId === null ? null : `${data.activeFillId}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: SquareFillHistoryModel) {
+			const model = new Square();
+			
+			"fills" in viewModel && (null);
+			"activeFillId" in viewModel && (model.activeFillId = viewModel.activeFillId === null ? null : `${viewModel.activeFillId}`);
+
+			return model;
+		}
+	},
 	[StreetViewModel.name]: class ComposedStreetViewModel extends StreetViewModel {
 		async map() {
 			return {
@@ -4110,6 +4342,190 @@ ViewModel.mappings = {
 			return model;
 		}
 	},
+	[FilledStreetPlotModel.name]: class ComposedFilledStreetPlotModel extends FilledStreetPlotModel {
+		async map() {
+			return {
+				shape: this.$$model.shape
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				shape: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new FilledStreetPlotModel(null);
+			"shape" in data && (item.shape = data.shape === null ? null : `${data.shape}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: FilledStreetPlotModel) {
+			const model = new FilledStreetPlot();
+			
+			"shape" in viewModel && (model.shape = viewModel.shape === null ? null : `${viewModel.shape}`);
+
+			return model;
+		}
+	},
+	[FilledStreetSummaryModel.name]: class ComposedFilledStreetSummaryModel extends FilledStreetSummaryModel {
+		async map() {
+			return {
+				plots: (await this.$$model.plots.includeTree(ViewModel.mappings[FilledStreetPlotModel.name].items).toArray()).map(item => new FilledStreetPlotModel(item)),
+				created: this.$$model.created,
+				id: this.$$model.id
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				get plots() {
+					return ViewModel.mappings[FilledStreetPlotModel.name].getPrefetchingProperties(
+						level,
+						[...parents, "plots-FilledStreetSummaryModel"]
+					);
+				},
+				created: true,
+				id: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new FilledStreetSummaryModel(null);
+			"plots" in data && (item.plots = data.plots && [...data.plots].map(i => ViewModel.mappings[FilledStreetPlotModel.name].toViewModel(i)));
+			"created" in data && (item.created = data.created === null ? null : new Date(data.created));
+			"id" in data && (item.id = data.id === null ? null : `${data.id}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: FilledStreetSummaryModel) {
+			let model: FilledStreet;
+			
+			if (viewModel.id) {
+				model = await ViewModel.globalFetchingContext.findSet(FilledStreet).find(viewModel.id)
+			} else {
+				model = new FilledStreet();
+			}
+			
+			"plots" in viewModel && (null);
+			"created" in viewModel && (model.created = viewModel.created === null ? null : new Date(viewModel.created));
+			"id" in viewModel && (model.id = viewModel.id === null ? null : `${viewModel.id}`);
+
+			return model;
+		}
+	},
+	[StreetFillHistoryModel.name]: class ComposedStreetFillHistoryModel extends StreetFillHistoryModel {
+		async map() {
+			return {
+				fills: (await this.$$model.fills.includeTree(ViewModel.mappings[FilledStreetSummaryModel.name].items).toArray()).map(item => new FilledStreetSummaryModel(item)),
+				activeFillId: this.$$model.activeFillId
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				get fills() {
+					return ViewModel.mappings[FilledStreetSummaryModel.name].getPrefetchingProperties(
+						level,
+						[...parents, "fills-StreetFillHistoryModel"]
+					);
+				},
+				activeFillId: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new StreetFillHistoryModel(null);
+			"fills" in data && (item.fills = data.fills && [...data.fills].map(i => ViewModel.mappings[FilledStreetSummaryModel.name].toViewModel(i)));
+			"activeFillId" in data && (item.activeFillId = data.activeFillId === null ? null : `${data.activeFillId}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: StreetFillHistoryModel) {
+			const model = new Street();
+			
+			"fills" in viewModel && (null);
+			"activeFillId" in viewModel && (model.activeFillId = viewModel.activeFillId === null ? null : `${viewModel.activeFillId}`);
+
+			return model;
+		}
+	},
 	[WaterBodyViewModel.name]: class ComposedWaterBodyViewModel extends WaterBodyViewModel {
 		async map() {
 			return {
@@ -4251,6 +4667,190 @@ ViewModel.mappings = {
 			"created" in viewModel && (model.created = viewModel.created === null ? null : new Date(viewModel.created));
 			"id" in viewModel && (model.id = viewModel.id === null ? null : `${viewModel.id}`);
 			"shape" in viewModel && (model.shape = viewModel.shape === null ? null : `${viewModel.shape}`);
+
+			return model;
+		}
+	},
+	[FilledWaterBodyPlotModel.name]: class ComposedFilledWaterBodyPlotModel extends FilledWaterBodyPlotModel {
+		async map() {
+			return {
+				shape: this.$$model.shape
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				shape: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new FilledWaterBodyPlotModel(null);
+			"shape" in data && (item.shape = data.shape === null ? null : `${data.shape}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: FilledWaterBodyPlotModel) {
+			const model = new FilledWaterBodyPlot();
+			
+			"shape" in viewModel && (model.shape = viewModel.shape === null ? null : `${viewModel.shape}`);
+
+			return model;
+		}
+	},
+	[FilledWaterBodySummaryModel.name]: class ComposedFilledWaterBodySummaryModel extends FilledWaterBodySummaryModel {
+		async map() {
+			return {
+				plots: (await this.$$model.plots.includeTree(ViewModel.mappings[FilledWaterBodyPlotModel.name].items).toArray()).map(item => new FilledWaterBodyPlotModel(item)),
+				created: this.$$model.created,
+				id: this.$$model.id
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				get plots() {
+					return ViewModel.mappings[FilledWaterBodyPlotModel.name].getPrefetchingProperties(
+						level,
+						[...parents, "plots-FilledWaterBodySummaryModel"]
+					);
+				},
+				created: true,
+				id: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new FilledWaterBodySummaryModel(null);
+			"plots" in data && (item.plots = data.plots && [...data.plots].map(i => ViewModel.mappings[FilledWaterBodyPlotModel.name].toViewModel(i)));
+			"created" in data && (item.created = data.created === null ? null : new Date(data.created));
+			"id" in data && (item.id = data.id === null ? null : `${data.id}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: FilledWaterBodySummaryModel) {
+			let model: FilledWaterBody;
+			
+			if (viewModel.id) {
+				model = await ViewModel.globalFetchingContext.findSet(FilledWaterBody).find(viewModel.id)
+			} else {
+				model = new FilledWaterBody();
+			}
+			
+			"plots" in viewModel && (null);
+			"created" in viewModel && (model.created = viewModel.created === null ? null : new Date(viewModel.created));
+			"id" in viewModel && (model.id = viewModel.id === null ? null : `${viewModel.id}`);
+
+			return model;
+		}
+	},
+	[WaterBodyFillHistoryModel.name]: class ComposedWaterBodyFillHistoryModel extends WaterBodyFillHistoryModel {
+		async map() {
+			return {
+				fills: (await this.$$model.fills.includeTree(ViewModel.mappings[FilledWaterBodySummaryModel.name].items).toArray()).map(item => new FilledWaterBodySummaryModel(item)),
+				activeFillId: this.$$model.activeFillId
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				get fills() {
+					return ViewModel.mappings[FilledWaterBodySummaryModel.name].getPrefetchingProperties(
+						level,
+						[...parents, "fills-WaterBodyFillHistoryModel"]
+					);
+				},
+				activeFillId: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new WaterBodyFillHistoryModel(null);
+			"fills" in data && (item.fills = data.fills && [...data.fills].map(i => ViewModel.mappings[FilledWaterBodySummaryModel.name].toViewModel(i)));
+			"activeFillId" in data && (item.activeFillId = data.activeFillId === null ? null : `${data.activeFillId}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: WaterBodyFillHistoryModel) {
+			const model = new WaterBody();
+			
+			"fills" in viewModel && (null);
+			"activeFillId" in viewModel && (model.activeFillId = viewModel.activeFillId === null ? null : `${viewModel.activeFillId}`);
 
 			return model;
 		}

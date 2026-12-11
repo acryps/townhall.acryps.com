@@ -1,5 +1,5 @@
 import { Logger } from "@acryps/log";
-import { BoundingBox, blockShapes, boundsOfShape, expandCandidates, fetchPropertyObstacles, isDirty, samePlots, toPlots } from ".";
+import { BoundingBox, blockShapes, boundsOfShape, closePockets, expandCandidates, fetchPropertyObstacles, isDirty, samePlots, toPlots } from ".";
 import { PackedPoint, Point } from "../../../interface/point";
 import { DbContext, FilledSquare, FilledSquarePlot, Square } from "../../managed/database";
 
@@ -81,8 +81,13 @@ export async function runSquarePass(database: DbContext, logger: Logger): Promis
 		for (let [packed, point] of filled) {
 			if (!blocked.has(packed)) {
 				pixels.set(packed, point);
-				blocked.set(packed, true);
 			}
+		}
+
+		closePockets(pixels, blocked);
+
+		for (let packed of pixels.keys()) {
+			blocked.set(packed, true);
 		}
 
 		const plots = toPlots(pixels);

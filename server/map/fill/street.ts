@@ -1,5 +1,5 @@
 import { Logger } from "@acryps/log";
-import { BoundingBox, blockShapes, boundsOfShape, expandCandidates, fetchPropertyObstacles, isDirty, samePlots, toPlots } from ".";
+import { BoundingBox, blockShapes, boundsOfShape, closePockets, expandCandidates, fetchPropertyObstacles, isDirty, samePlots, toPlots } from ".";
 import { PackedPoint, Point } from "../../../interface/point";
 import { calculateDanwinstonShapePath } from "../../../interface/line";
 import { DbContext, FilledStreet, FilledStreetPlot, Street } from "../../managed/database";
@@ -85,8 +85,11 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 	const ranked = [...candidates].sort((a, b) => rank(a.street, b.street));
 
 	const blocked = new Map<PackedPoint, true>();
-	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked);
-	blockShapes(await fetchActiveSquareShapes(database), blocked);
+	// `closeGaps: false` - the expansion below has its own "don't cut corners" rule, which blocks a
+	// diagonal slip-through without padding the obstacle at all (see `blockShapes` for why stacking
+	// both was the cause of streets stopping one short of a diagonal wall)
+	blockShapes(properties.filter(property => property.active).map(property => property.shape), blocked, false);
+	blockShapes(await fetchActiveSquareShapes(database), blocked, false);
 
 	// kept separate from `blocked` per street so every street gets credit for what it actually claims,
 	// and so its own prior pass can be un-claimed before it re-expands (see below)
@@ -110,6 +113,7 @@ export async function runStreetPass(database: DbContext, logger: Logger, higherT
 			}
 
 			const claimed = expandFromRoute(calculateDanwinstonShapePath(path, false), radius, blocked);
+			closePockets(claimed, blocked);
 
 			for (let packed of claimed.keys()) {
 				blocked.set(packed, true);
@@ -202,6 +206,22 @@ function expandFromRoute(seeds: Point[], radius: number, blocked: Map<PackedPoin
 
 			if (blocked.has(nextPacked)) {
 				continue;
+			}
+
+			// don't cut corners: a diagonal move is only allowed if at least one of the two cells
+			// flanking it is open. a 1-pixel-wide diagonal wall only ever touches itself corner-to-
+			// corner on this grid, so without this check, the expansion could squeeze through that
+			// corner gap even though neither of the two cells it's moving between is itself blocked -
+			// exactly the diagonal-plot leak reported earlier. this is the standard fix for it (used
+			// throughout grid pathfinding), and unlike padding the wall itself, it doesn't eat into
+			// the claimed area on the correct side at all
+			if (step.dx !== 0 && step.dy !== 0) {
+				const flankA = current.point.copy(step.dx, 0).pack();
+				const flankB = current.point.copy(0, step.dy).pack();
+
+				if (blocked.has(flankA) && blocked.has(flankB)) {
+					continue;
+				}
 			}
 
 			const nextDistance = current.distance + step.cost;

@@ -167,6 +167,21 @@ export interface SquareBoundarySummaryModel {
 	shape: string;
 }
 
+export interface FilledSquarePlotModel {
+    shape: string;
+}
+
+export interface FilledSquareSummaryModel {
+    plots: FilledSquarePlotModel[];
+	created: Date;
+	id: string;
+}
+
+export interface SquareFillHistoryModel {
+    fills: FilledSquareSummaryModel[];
+	activeFillId: string;
+}
+
 export interface StreetViewModel {
     routes: StreetRouteSummaryModel[];
 	activeRouteId: string;
@@ -183,6 +198,21 @@ export interface StreetRouteSummaryModel {
 	path: string;
 }
 
+export interface FilledStreetPlotModel {
+    shape: string;
+}
+
+export interface FilledStreetSummaryModel {
+    plots: FilledStreetPlotModel[];
+	created: Date;
+	id: string;
+}
+
+export interface StreetFillHistoryModel {
+    fills: FilledStreetSummaryModel[];
+	activeFillId: string;
+}
+
 export interface WaterBodyViewModel {
     areas: WaterBodyAreaViewModel[];
 	id: string;
@@ -195,6 +225,21 @@ export interface WaterBodyAreaViewModel {
 	created: Date;
 	id: string;
 	shape: string;
+}
+
+export interface FilledWaterBodyPlotModel {
+    shape: string;
+}
+
+export interface FilledWaterBodySummaryModel {
+    plots: FilledWaterBodyPlotModel[];
+	created: Date;
+	id: string;
+}
+
+export interface WaterBodyFillHistoryModel {
+    fills: FilledWaterBodySummaryModel[];
+	activeFillId: string;
 }
 
 export interface WorkOfferSummaryModel {

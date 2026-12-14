@@ -1,7 +1,7 @@
 import { Service } from "vlserver";
 import { Article, ArticleImage, DbContext, Publication } from "../../managed/database";
 import { ArticleImageViewModel, ArticleNewstickerModel, ArticlePreviewModel, ArticleViewModel } from "./article";
-import { PublicationViewModel } from "./publication";
+import { PublicationSummaryModel, PublicationViewModel } from "./publication";
 import { Annotator } from "../../annotate";
 import { DraftReviewViewModel, DraftSummaryModel } from "./draft";
 
@@ -15,6 +15,12 @@ export class PublicationService extends Service {
 	async getPublication(tag: string) {
 		return new PublicationViewModel(
 			await this.database.publication.first(publication => publication.tag.valueOf() == tag)
+		);
+	}
+
+	async listPublications() {
+		return PublicationSummaryModel.from(this.database.publication
+			.orderByAscending(publication => publication.name)
 		);
 	}
 

@@ -16,19 +16,9 @@ export class NewsPage extends Component {
 
 	async onload() {
 		this.articles = await new PublicationService().listNewestArticles(0, null);
-		this.publications = [];
-
-		this.collectPublications(this.articles);
+		this.publications = await new PublicationService().listPublications();
 
 		this.pendingDrafts = await new PublicationService().hasPendingDrafts();
-	}
-
-	collectPublications(articles: ArticlePreviewModel[]) {
-		for (let article of articles) {
-			if (!this.publications.find(publication => publication.id == article.publication.id)) {
-				this.publications.push(article.publication);
-			}
-		}
 	}
 
 	async loadNextPage() {
@@ -46,7 +36,6 @@ export class NewsPage extends Component {
 		}
 
 		this.articles.push(...nextPage);
-		this.collectPublications(nextPage);
 
 		setTimeout(() => {
 			this.loadingNextPage = false;

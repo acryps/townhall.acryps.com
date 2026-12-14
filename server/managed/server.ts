@@ -137,6 +137,7 @@ import { ArticleImageViewModel } from "././../areas/publication/article";
 import { ArticleNewstickerModel } from "././../areas/publication/article";
 import { ArticlePreviewModel } from "././../areas/publication/article";
 import { ArticleViewModel } from "././../areas/publication/article";
+import { PublicationSummaryModel } from "././../areas/publication/publication";
 import { PublicationViewModel } from "././../areas/publication/publication";
 import { DraftReviewViewModel } from "././../areas/publication/draft";
 import { DraftSummaryModel } from "././../areas/publication/draft";
@@ -228,7 +229,6 @@ import { BuildingShapeModel } from "./../areas/property/building";
 import { ArticleOpinionViewModel } from "./../areas/publication/article";
 import { DraftAnswerViewModel } from "./../areas/publication/draft";
 import { DraftQuestionViewModel } from "./../areas/publication/draft";
-import { PublicationSummaryModel } from "./../areas/publication/publication";
 import { ValuationSummaryModel } from "./../areas/trade/valuation.view";
 import { TrainStationExitViewModel } from "./../areas/train/exit.view";
 import { TrainRouteSummaryModel } from "./../areas/train/route.view";
@@ -1688,6 +1688,15 @@ export class ManagedServer extends BaseServer {
 			inject => inject.construct(PublicationService),
 			(controller, params) => controller.getPublication(
 				params["Y0amFoNTk2dWxiZHB2NWV6azF6NTZ6NX"]
+			)
+		);
+
+		this.expose(
+			"hmYjhhbnQwaTx0Mm1hZXRleD5hYmR3M3",
+			{},
+			inject => inject.construct(PublicationService),
+			(controller, params) => controller.listPublications(
+				
 			)
 		);
 

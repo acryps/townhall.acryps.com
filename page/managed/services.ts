@@ -5174,6 +5174,27 @@ export class PublicationService {
 		});
 	}
 
+	async listPublications(): Promise<Array<PublicationSummaryModel>> {
+		const $data = new FormData();
+		
+
+		return await fetch(Service.toURL("hmYjhhbnQwaTx0Mm1hZXRleD5hYmR3M3"), {
+			method: "post",
+			credentials: "include",
+			body: $data
+		}).then(res => res.json()).then(r => {
+			if ("data" in r) {
+				const d = r.data;
+
+				return d.map(d => d === null ? null : PublicationSummaryModel["$build"](d));
+			} else if ("aborted" in r) {
+				throw new Error("request aborted by server");
+			} else if ("error" in r) {
+				throw new Error(r.error);
+			}
+		});
+	}
+
 	async getArticle(id: string): Promise<ArticleViewModel> {
 		const $data = new FormData();
 		$data.append("JhZ3kwamJnYWVyYWB6ZWYxbGRoZXB1a3", Service.stringify(id))

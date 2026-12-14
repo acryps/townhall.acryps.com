@@ -13,7 +13,7 @@ export class WallpaperInterface {
 	) {
 		app.app.get('/wallpaper/:city/1080', this.size(1920, 1080, 2));
 		app.app.get('/wallpaper/:city/4k', this.size(3360, 1890, 5));
-		app.app.get('/wallpaper/:city/large', this.size(3360, 1890, 2));
+		app.app.get('/wallpaper/:city/large', this.size(3360, 1890, 1));
 		app.app.get('/wallpaper/:city/mobile', this.size(1000, 2400, 4));
 	}
 
@@ -56,7 +56,7 @@ export class WallpaperInterface {
 			for (let region of tiles) {
 				const latest = await this.database.mapTile
 					.where(tile => tile.regionX == region.x && tile.regionY == region.y)
-					.where(tile => tile.type == MapType.night)
+					.where(tile => tile.type == MapType.overworld)
 					.where(tile => tile.complete == true)
 					.orderByDescending(tile => tile.captured)
 					.first();

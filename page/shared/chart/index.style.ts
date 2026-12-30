@@ -1,5 +1,5 @@
-import { alignItems, backgroundColor, child, ColorValue, display, flexWrap, fontWeight, gap, height, marginBottom, percentage, rem, select, Variable, width } from "@acryps/style";
-import { pageGutter } from "../../index.style";
+import { alignItems, backgroundColor, child, color, ColorValue, display, flexWrap, fontWeight, gap, height, marginBottom, percentage, rem, select, Variable, width } from "@acryps/style";
+import { pageGutter, positiveColor, negativeColor } from "../../index.style";
 
 export const chartLineWidth = 2;
 
@@ -30,7 +30,13 @@ export const chartStyle = () => select('ui-chart',
 
 			child('ui-value',
 				fontWeight('bold')
+			),
+
+			child('ui-change',
+				fontWeight('bold')
 			)
+				.attribute('ui-direction', 'up', color(positiveColor))
+				.attribute('ui-direction', 'down', color(negativeColor))
 		)
 	),
 

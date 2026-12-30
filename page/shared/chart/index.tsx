@@ -11,7 +11,7 @@ export interface ChartSeries {
 	// only drawn when this is the only series in the chart
 	fill?: ChartColor;
 
-	// shown next to the series name in the legend, when there is more than one series
+	// shown next to the series name in the legend
 	current?: string;
 
 	points: { time: Date, value: number }[];
@@ -33,24 +33,48 @@ export class ChartComponent extends Component {
 		requestAnimationFrame(() => this.draw(canvas));
 
 		return <ui-chart>
-			{this.series.length > 1 && <ui-legend>
-				{this.series.map(series => <ui-series style={seriesColor.provide(series.color)}>
-					<ui-swatch></ui-swatch>
+			{this.series.length > 0 && <ui-legend>
+				{this.series.map(series => {
+					const change = this.change(series);
 
-					<ui-name>
-						{series.name}
-					</ui-name>
+					return <ui-series style={seriesColor.provide(series.color)}>
+						<ui-swatch></ui-swatch>
 
-					{series.current && <ui-value>
-						{series.current}
-					</ui-value>}
-				</ui-series>)}
+						<ui-name>
+							{series.name}
+						</ui-name>
+
+						{series.current && <ui-value>
+							{series.current}
+						</ui-value>}
+
+						{change != null && <ui-change ui-direction={change > 0 ? 'up' : change < 0 ? 'down' : 'flat'}>
+							{change > 0 ? '+' : ''}{change.toFixed(1)}%
+						</ui-change>}
+					</ui-series>;
+				})}
 			</ui-legend>}
 
 			<ui-canvas>
 				{canvas}
 			</ui-canvas>
 		</ui-chart>;
+	}
+
+	// percentage change from the first (oldest) to the last (newest) point in the series
+	private change(series: ChartSeries) {
+		if (series.points.length < 2) {
+			return null;
+		}
+
+		const start = series.points[series.points.length - 1].value;
+		const current = series.points[0].value;
+
+		if (!start) {
+			return null;
+		}
+
+		return (current - start) / Math.abs(start) * 100;
 	}
 
 	private draw(canvas: HTMLCanvasElement) {

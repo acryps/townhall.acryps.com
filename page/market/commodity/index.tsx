@@ -4,7 +4,7 @@ import { Time } from "../../../interface/time";
 import { LegalEntityComponent } from "../../shared/legal-entity";
 import { positionIntensity } from "./index.style";
 import { percentage } from "@acryps/style";
-import { convertToCurrency } from "../../../interface/currency";
+import { splitPreciseCurrency } from "../../../interface/currency";
 import { formatTradingUnit } from "../../../interface/trading-unit";
 import { Tabs } from "../../shared/tabs";
 import { CommodityPositionsTab } from "./positions";
@@ -24,14 +24,16 @@ export class CommodityPage extends Component {
 	}
 
 	render() {
+		const price = this.rating?.price != null ? splitPreciseCurrency(this.rating.price) : null;
+
 		return <ui-commodity>
 			<ui-title>
 				<ui-name>
 					{this.commodity.name}
 				</ui-name>
 
-				{this.rating?.price != null && <ui-price>
-					{convertToCurrency(this.rating.price)}
+				{price && <ui-price>
+					{price.main}<ui-precise>{price.precise}</ui-precise> E
 				</ui-price>}
 			</ui-title>
 

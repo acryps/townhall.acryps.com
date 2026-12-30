@@ -3,7 +3,7 @@ import { CommodityRatingChartModel, CommodityViewModel, MarketService } from "..
 import { ChartComponent, ChartSeries } from "../../shared/chart";
 import { chartFillColor, chartLineColor } from "../../metrics/index.style";
 import { commercialColor, retailColor } from "./index.style";
-import { convertToCurrency } from "../../../interface/currency";
+import { convertToPreciseCurrency } from "../../../interface/currency";
 import { formatTradingUnit } from "../../../interface/trading-unit";
 
 export class CommodityRatingsTab extends Component {
@@ -62,7 +62,7 @@ export class CommodityRatingsTab extends Component {
 				'Price',
 				'The price commodities last traded at on the market.',
 				ratings, start, end,
-				[{ name: 'Price', color: chartLineColor, fill: chartFillColor, property: 'price', format: value => convertToCurrency(value) }],
+				[{ name: 'Price', color: chartLineColor, fill: chartFillColor, property: 'price', format: value => convertToPreciseCurrency(value) }],
 				true
 			)}
 

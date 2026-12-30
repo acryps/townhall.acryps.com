@@ -23,7 +23,11 @@ export const commodityStyle = () => child('ui-commodity',
 		child('ui-price',
 			flexShrink(0),
 
-			fontSize(rem(1.25))
+			fontSize(rem(1.25)),
+
+			child('ui-precise',
+				opacity(0.5)
+			)
 		)
 	),
 

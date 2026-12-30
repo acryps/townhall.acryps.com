@@ -3070,6 +3070,7 @@ export class Impression extends Entity<ImpressionQueryProxy> {
 }
 			
 export class ItemContextQueryProxy extends QueryProxy {
+	get attempted(): Partial<QueryTimeStamp> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get context(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get dependencyComplete(): Partial<QueryBoolean> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
 	get depth(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
@@ -3084,6 +3085,7 @@ export class ItemContext extends Entity<ItemContextQueryProxy> {
 	fragments: PrimaryReference<ItemContextFragment, ItemContextFragmentQueryProxy>;
 		links: PrimaryReference<ItemContextLink, ItemContextLinkQueryProxy>;
 		context: string;
+	attempted: Date;
 	dependencyComplete: boolean;
 	depth: number;
 	declare id: string;
@@ -3092,10 +3094,11 @@ export class ItemContext extends Entity<ItemContextQueryProxy> {
 	summary: string;
 	tagline: string;
 	updated: Date;
-	
+
 	$$meta = {
 		source: "item_context",
 		columns: {
+			attempted: { type: "timestamp", name: "attempted" },
 			context: { type: "text", name: "context" },
 			dependencyComplete: { type: "bool", name: "dependency_complete" },
 			depth: { type: "int4", name: "depth" },

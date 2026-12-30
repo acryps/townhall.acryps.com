@@ -28,6 +28,14 @@ export class ArticleDraftWorker extends Task {
 			.toArray();
 
 		for (let article of submittedDrafts) {
+			// blank drafts give the interpreter nothing to work with, so it never calls the
+			// expected tools and just keeps retrying - skip them instead of burning tokens every tick
+			if (!article.draft?.trim()) {
+				this.logger.log(`skip ${article.id} - draft content is empty`);
+
+				continue;
+			}
+
 			this.dispatch(article.id, () => ArticleDraftInterpreter.interpret(this.database, article.id));
 		}
 

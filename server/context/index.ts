@@ -23,6 +23,11 @@ export class ItemContextTracker {
 	// require update after one week
 	updateRate = 1000 * 60 * 60 * 24 * 7;
 
+	// don't re-attempt the same item more than once a day, even if the last attempt
+	// failed or was interrupted before it could write completed content - without this,
+	// an item that keeps failing to compose gets re-expanded (and re-billed) on every single reference
+	retryRate = 1000 * 60 * 60 * 24;
+
 	activeExpanders = new Map<string, Promise<void>>();
 
 	constructor(
@@ -33,17 +38,27 @@ export class ItemContextTracker {
 
 	async find(id: string, depth = 1, peers: string[] = []) {
 		const maxAge = new Date(+new Date() - this.updateRate);
+		const retryAfter = new Date(+new Date() - this.retryRate);
 
-		const existing = await this.database.itemContext
-			.where(context => context.updated.isAfter(maxAge))
-			.where(context => context.context != null) // only completed content
-			.first(context => context.itemId == id)
+		const existing = await this.database.itemContext.first(context => context.itemId == id);
 
 		if (existing) {
-			return existing;
+			// complete and still fresh - nothing to do
+			if (existing.context != null && existing.updated && +existing.updated > +maxAge) {
+				return existing;
+			}
+
+			// attempted recently (successfully or not) - wait out the cooldown before trying again
+			if (existing.attempted && +existing.attempted > +retryAfter) {
+				this.logger.log(`skip ${id} - attempted ${existing.attempted.toISOString()}, cooldown until ${new Date(+existing.attempted + this.retryRate).toISOString()}`);
+
+				return existing.context != null ? existing : undefined;
+			}
 		}
 
 		await this.expand(id, depth, peers);
+
+		return await this.database.itemContext.first(context => context.itemId == id);
 	}
 
 	expand(id: string, depth: number, peers: string[]) {
@@ -96,6 +111,11 @@ export class ItemContextTracker {
 			await context.create();
 		}
 
+		// mark the attempt immediately, so a failure below still arms the retry cooldown
+		context.attempted = new Date();
+		await context.update();
+
+		logger.log(`attempted ${item.id} at ${context.attempted.toISOString()}`);
 		logger.log('collect composers');
 
 		const fragmentComposers = await type.compose(item, depth);

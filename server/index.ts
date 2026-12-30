@@ -10,7 +10,7 @@ import { ArticleImageInterface } from "./areas/publication/image";
 import { Life } from "./life";
 import { ResidentImageInterface } from "./areas/resident/interface";
 import { BaseTileServer } from "./map/base";
-import { MapImporter } from "./map/import";
+import { MapImporter, MapIntegrityCheck } from "./map/import";
 import { LawHouse } from "./life/law-house";
 import { Language } from "./life/language";
 import { GoInterface } from "./go";
@@ -140,6 +140,7 @@ DbClient.connectedClient.connect().then(async () => {
 
 	const mapImporter = new MapImporter(database);
 	scheduler.register(mapImporter);
+	scheduler.register(new MapIntegrityCheck(database));
 
 	const annotator = new Annotator(database);
 	await annotator.load();

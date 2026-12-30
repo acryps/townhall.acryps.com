@@ -180,6 +180,23 @@ export class MapImporter extends Task {
 				}
 
 				logger.finish(`changed, ${entry.complete ? 'complete' : 'has holes'}`);
+			} else {
+				// unchanged - bump this region's current entry so it counts as freshly verified. without this,
+				// a tile that never changes would stay the globally oldest capture forever, and MapIntegrityCheck
+				// (which always re-polls whichever region is oldest) would get stuck rechecking only this one
+				const current = await this.database.mapTile
+					.where(tile => tile.regionX == region.x)
+					.where(tile => tile.regionY == region.y)
+					.where(tile => tile.type == type)
+					.orderByDescending(tile => tile.captured)
+					.first();
+
+				if (current) {
+					current.captured = new Date();
+					await current.update();
+				}
+
+				logger.finish('unchanged');
 			}
 		}
 	}
@@ -231,5 +248,58 @@ export class MapImporter extends Task {
 export class MapImportWorkerHandle extends WorkerHandle {
 	static async dispatch(logger: Logger, database: DbContext, context: { x: number, y: number }) {
 		await new MapImporter(database).update(new Point(context.x, context.y));
+	}
+}
+
+// `MapImporter` only refreshes regions that get `poke()`d by live gameplay, so a region nobody visits
+// never gets re-fetched - if its stored tile ever corrupts (bad decode, truncated fetch, ...) nothing
+// would notice. this continuously re-verifies the map in the background: every tick it re-checks
+// whichever region has gone longest without a confirmed-fresh capture, which also means every region
+// eventually gets its turn, not just the single stalest one (see the "unchanged" branch in `update()`)
+export class MapIntegrityCheck extends Task {
+	static readonly interval = 1000 * 60 * 5;
+
+	usesWorker = true;
+
+	constructor(
+		private database: DbContext
+	) {
+		super();
+	}
+
+	async run() {
+		const region = await this.findOldestRegion();
+
+		if (region) {
+			await WorkerDispatch.dispatch(MapImportWorkerHandle, { x: region.x, y: region.y });
+		}
+
+		return MapIntegrityCheck.interval;
+	}
+
+	private async findOldestRegion() {
+		// metadata only - loading `image` for every row here would be very expensive
+		const tiles = await this.database.mapTile.includeTree({ regionX: 1, regionY: 1, captured: 1 }).toArray();
+
+		const lastVerified = new Map<string, { region: Point, captured: Date }>();
+
+		for (let tile of tiles) {
+			const key = [tile.regionX, tile.regionY].join();
+			const current = lastVerified.get(key);
+
+			if (!current || +tile.captured > +current.captured) {
+				lastVerified.set(key, { region: new Point(tile.regionX, tile.regionY), captured: tile.captured });
+			}
+		}
+
+		let oldest: { region: Point, captured: Date };
+
+		for (let entry of lastVerified.values()) {
+			if (!oldest || +entry.captured < +oldest.captured) {
+				oldest = entry;
+			}
+		}
+
+		return oldest?.region;
 	}
 }

@@ -1,4 +1,4 @@
-import { alignItems, backgroundColor, border, borderBottom, ch, child, display, flexBasis, flexGrow, flexShrink, flexWrap, fontSize, fontWeight, gap, hex, height, hsl, justifyContent, lineHeight, marginBottom, marginLeft, marginRight, overflow, padding, percentage, Percentage, px, rem, rgb, textAlign, textOverflow, Variable, whiteSpace, width } from "@acryps/style";
+import { alignItems, backgroundColor, border, borderBottom, ch, child, display, flexBasis, flexGrow, flexShrink, flexWrap, fontSize, fontWeight, gap, hex, height, hsl, justifyContent, lineHeight, marginBottom, marginLeft, marginRight, marginTop, opacity, overflow, padding, percentage, Percentage, px, rem, rgb, textAlign, textOverflow, Variable, whiteSpace, width } from "@acryps/style";
 import { pageGutter } from "../../index.style";
 import { tabsStyle } from "../../shared/tabs/index.style";
 import { inputStyle } from "../../shared/field.style";
@@ -68,6 +68,26 @@ export const commodityStyle = () => child('ui-commodity',
 
 					child('ui-description',
 						display('block')
+					),
+
+					child('ui-stats',
+						display('flex'),
+						flexWrap('wrap'),
+						gap(rem(1)),
+						marginTop(rem(0.4)),
+
+						child('ui-stat',
+							display('flex'),
+							gap(rem(0.3)),
+
+							child('ui-label',
+								opacity(0.6)
+							),
+
+							child('ui-value',
+								fontWeight('bold')
+							)
+						)
 					)
 				),
 

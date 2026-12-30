@@ -62,7 +62,8 @@ export class CommodityRatingsTab extends Component {
 				'Price',
 				'The price commodities last traded at on the market.',
 				ratings, start, end,
-				[{ name: 'Price', color: chartLineColor, fill: chartFillColor, property: 'price', format: value => convertToCurrency(value) }]
+				[{ name: 'Price', color: chartLineColor, fill: chartFillColor, property: 'price', format: value => convertToCurrency(value) }],
+				true
 			)}
 
 			{this.renderChart(
@@ -93,7 +94,8 @@ export class CommodityRatingsTab extends Component {
 		ratings: CommodityRatingChartModel[],
 		start: Date,
 		end: Date,
-		definitions: { name: string, color: ChartSeries['color'], fill?: ChartSeries['fill'], property: keyof CommodityRatingChartModel, format: (value: number) => string }[]
+		definitions: { name: string, color: ChartSeries['color'], fill?: ChartSeries['fill'], property: keyof CommodityRatingChartModel, format: (value: number) => string }[],
+		showStats = false
 	) {
 		const series: ChartSeries[] = definitions.map(definition => ({
 			name: definition.name,
@@ -112,11 +114,43 @@ export class CommodityRatingsTab extends Component {
 				<ui-description>
 					{description}
 				</ui-description>
+
+				{showStats && ratings.length > 0 && this.renderStats(ratings, definitions[0])}
 			</ui-header>
 
 			{ratings.length ? new ChartComponent(series, start, end, this.valueRange.range as any) : <ui-empty>
 				No ratings recorded for this time range yet.
 			</ui-empty>}
 		</ui-rating>;
+	}
+
+	private renderStats(
+		ratings: CommodityRatingChartModel[],
+		definition: { property: keyof CommodityRatingChartModel, format: (value: number) => string }
+	) {
+		const values = ratings.map(rating => rating[definition.property] as number).sort((a, b) => a - b);
+
+		const low = values[0];
+		const high = values[values.length - 1];
+
+		const middle = values.length >> 1;
+		const median = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+
+		return <ui-stats>
+			<ui-stat>
+				<ui-label>Low</ui-label>
+				<ui-value>{definition.format(low)}</ui-value>
+			</ui-stat>
+
+			<ui-stat>
+				<ui-label>Median</ui-label>
+				<ui-value>{definition.format(median)}</ui-value>
+			</ui-stat>
+
+			<ui-stat>
+				<ui-label>High</ui-label>
+				<ui-value>{definition.format(high)}</ui-value>
+			</ui-stat>
+		</ui-stats>;
 	}
 }

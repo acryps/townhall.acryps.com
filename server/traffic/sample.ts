@@ -6,6 +6,7 @@ import { RailGraph, stationIdOfNode } from "./graph";
 import { RouteFinder } from "./route-finder";
 import { PropertyPointResolver } from "./property-point";
 import { resolveResidentProperties } from "./resident-properties";
+import { WalkTimeResolver } from "./street-graph";
 
 type Candidate = {
 	residentId: string;
@@ -21,8 +22,8 @@ type Candidate = {
 // takes the already-built graph/points resolver instead of building its own, so it rides along with
 // the single worker-thread run that already builds them for the main traffic report (see
 // traffic/index.ts) - the results are cached there, not recomputed on every page load.
-export async function collectTrafficSamples(database: DbContext, graph: RailGraph, points: PropertyPointResolver, count: number): Promise<TrafficAnalysisSampleModel[]> {
-	const finder = new RouteFinder(graph);
+export async function collectTrafficSamples(database: DbContext, graph: RailGraph, points: PropertyPointResolver, count: number, walkTimes: WalkTimeResolver): Promise<TrafficAnalysisSampleModel[]> {
+	const finder = new RouteFinder(graph, walkTimes);
 
 	const { residents, homePropertyByResident, workPropertyByResident, officeByResident } = await resolveResidentProperties(database, points);
 	const residentsById = new Map(residents.map(resident => [resident.id, resident]));

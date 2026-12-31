@@ -3,6 +3,7 @@ import { DbContext } from "../managed/database";
 import { WorkerDispatch, WorkerHandle } from "../worker";
 import { Task } from "../scheduler";
 import { buildRailGraph } from "./graph";
+import { buildStreetGraph, WalkTimeResolver } from "./street-graph";
 import { buildMovements } from "./movements";
 import { aggregateMovements } from "./aggregate";
 import { printTrafficReport } from "./report";
@@ -41,11 +42,14 @@ export class TrafficAnalysisWorkerHandle extends WorkerHandle {
 		logger.log('building rail graph');
 		const graph = await buildRailGraph(database, points);
 
+		logger.log('building street graph');
+		const walkTimes = new WalkTimeResolver(await buildStreetGraph(database));
+
 		logger.log('collecting weekly movements');
 		const movements = await buildMovements(database, points);
 
 		logger.log(`routing ${movements.length} distinct movements`);
-		const report = await aggregateMovements(graph, movements, points);
+		const report = await aggregateMovements(graph, movements, points, walkTimes);
 
 		printTrafficReport(logger, graph, report);
 
@@ -53,7 +57,7 @@ export class TrafficAnalysisWorkerHandle extends WorkerHandle {
 		const shapes = await buildTrafficShapes(database, graph, report);
 
 		logger.log('collecting traffic analysis samples');
-		const samples = await collectTrafficSamples(database, graph, points, 20);
+		const samples = await collectTrafficSamples(database, graph, points, 20, walkTimes);
 
 		return { shapes, samples };
 	}

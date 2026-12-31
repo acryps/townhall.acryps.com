@@ -2,8 +2,13 @@
 // map's position units (the same units as a property's plot boundary shape). Change the numbers
 // below to tune the model - nothing else in the analysis needs to change.
 export const TrafficConfiguration = {
-	// how fast a resident walks when not on a train
+	// how fast a resident walks on a mapped street, or when not on a train
 	walkingSpeedUnitsPerSecond: 1.1,
+
+	// walking off a mapped street (eg. cutting straight across a plot) is this much slower per unit
+	// distance than walking an actual street - streets are strongly favoured, but a short direct cut
+	// can still win over a long detour to reach one
+	offStreetWalkingSlowdownFactor: 25,
 
 	// upper-bound train speed used only as the A* heuristic in route-finder.ts, calculated from the
 	// fastest train route class before the analysis starts routing anything (see traffic/index.ts)

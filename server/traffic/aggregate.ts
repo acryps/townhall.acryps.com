@@ -3,6 +3,7 @@ import { RailGraph, stationIdOfNode } from "./graph";
 import { RouteFinder } from "./route-finder";
 import { Movement, MovementKind } from "./movements";
 import { PropertyPointResolver } from "./property-point";
+import { WalkTimeResolver } from "./street-graph";
 
 export interface SegmentStats {
 	routeId: string;
@@ -50,9 +51,10 @@ const ensureStation = (stations: Map<string, StationStats>, stationId: string): 
 export async function aggregateMovements(
 	graph: RailGraph,
 	movements: Movement[],
-	points: PropertyPointResolver
+	points: PropertyPointResolver,
+	walkTimes: WalkTimeResolver
 ): Promise<TrafficReport> {
-	const finder = new RouteFinder(graph);
+	const finder = new RouteFinder(graph, walkTimes);
 
 	const segments = new Map<string, SegmentStats>();
 	const stations = new Map<string, StationStats>();

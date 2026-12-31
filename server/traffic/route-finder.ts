@@ -2,15 +2,18 @@ import { Point } from "../../interface/point";
 import { TrafficConfiguration } from "./configuration";
 import { findPath, PathResult } from "./astar";
 import { RailEdge, RailGraph, entryNode, exitNode, stationIdOfNode } from "./graph";
+import { WalkTimeResolver } from "./street-graph";
 
 // wraps the static rail graph with the two walking edges every journey needs - origin to station,
 // station to destination (plus the direct walk, in case that's just faster) - and caches results
-// per property pair, since many residents share the same home or workplace.
+// per property pair, since many residents share the same home or workplace. walking times come from
+// `walkTimes`, which favours mapped streets over cutting across open ground (see street-graph.ts).
 export class RouteFinder {
 	private cache = new Map<string, PathResult<RailEdge> | null>();
 
 	constructor(
-		private graph: RailGraph
+		private graph: RailGraph,
+		private walkTimes: WalkTimeResolver
 	) {}
 
 	findRoute(fromId: string, fromPoint: Point, toId: string, toPoint: Point): PathResult<RailEdge> | null {
@@ -23,13 +26,13 @@ export class RouteFinder {
 		const getNeighbors = (node: string): RailEdge[] => {
 			if (node == 'origin') {
 				const edges: RailEdge[] = [
-					{ to: 'destination', cost: fromPoint.distance(toPoint) / TrafficConfiguration.walkingSpeedUnitsPerSecond, kind: 'walk' }
+					{ to: 'destination', cost: this.walkTimes.time(fromPoint, toPoint), kind: 'walk' }
 				];
 
 				for (let station of this.graph.stationsById.values()) {
 					edges.push({
 						to: entryNode(station.id),
-						cost: fromPoint.distance(station.position) / TrafficConfiguration.walkingSpeedUnitsPerSecond,
+						cost: this.walkTimes.time(fromPoint, station.position),
 						kind: 'walk'
 					});
 				}
@@ -44,7 +47,7 @@ export class RouteFinder {
 
 				return [
 					...staticEdges,
-					{ to: 'destination', cost: station.position.distance(toPoint) / TrafficConfiguration.walkingSpeedUnitsPerSecond, kind: 'walk' }
+					{ to: 'destination', cost: this.walkTimes.time(station.position, toPoint), kind: 'walk' }
 				];
 			}
 

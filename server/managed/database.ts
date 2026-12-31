@@ -3084,8 +3084,8 @@ export class ItemContextQueryProxy extends QueryProxy {
 export class ItemContext extends Entity<ItemContextQueryProxy> {
 	fragments: PrimaryReference<ItemContextFragment, ItemContextFragmentQueryProxy>;
 		links: PrimaryReference<ItemContextLink, ItemContextLinkQueryProxy>;
-		context: string;
-	attempted: Date;
+		attempted: Date;
+	context: string;
 	dependencyComplete: boolean;
 	depth: number;
 	declare id: string;
@@ -3094,7 +3094,7 @@ export class ItemContext extends Entity<ItemContextQueryProxy> {
 	summary: string;
 	tagline: string;
 	updated: Date;
-
+	
 	$$meta = {
 		source: "item_context",
 		columns: {
@@ -8254,6 +8254,40 @@ export class CommoditySymbolTickerView extends View<CommoditySymbolTickerViewPro
 	direction: string;
 }
 			
+class CommoditySheetViewProxy extends QueryProxy {
+	get commodityId(): Partial<QueryUUID> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get price(): Partial<QueryNumber> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get change(): Partial<undefined> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get tag(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get name(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+	get unit(): Partial<QueryString> { throw new Error("Invalid use of QueryModels. QueryModels cannot be used during runtime"); }
+}
+
+export class CommoditySheetView extends View<CommoditySheetViewProxy> {
+	$$meta = {
+		source: "commodity_sheet",
+		get set(): ViewSet<CommoditySheetView, CommoditySheetViewProxy> { 
+			return new ViewSet<CommoditySheetView, CommoditySheetViewProxy>(CommoditySheetView, null);
+		},
+
+		columns: {
+			commodityId: { type: "uuid", name: "commodity_id" },
+			price: { type: "float4", name: "price" },
+			change: { type: "float8", name: "change" },
+			tag: { type: "text", name: "tag" },
+			name: { type: "text", name: "name" },
+			unit: { type: "text", name: "unit" }
+		}
+	};
+
+	commodityId: string;
+	price: number;
+	change: number;
+	tag: string;
+	name: string;
+	unit: string;
+}
+			
 
 export class DbContext {
 	article: DbSet<Article, ArticleQueryProxy>;
@@ -8528,6 +8562,7 @@ export class DbContext {
 		residentAssessmentParameterDistribution: new ViewSet<ResidentAssessmentParameterDistributionView, ResidentAssessmentParameterDistributionViewProxy>(ResidentAssessmentParameterDistributionView),
 		blockTouches: new ViewSet<BlockTouchesView, BlockTouchesViewProxy>(BlockTouchesView),
 		playerPosition: new ViewSet<PlayerPositionView, PlayerPositionViewProxy>(PlayerPositionView),
-		commoditySymbolTicker: new ViewSet<CommoditySymbolTickerView, CommoditySymbolTickerViewProxy>(CommoditySymbolTickerView)
+		commoditySymbolTicker: new ViewSet<CommoditySymbolTickerView, CommoditySymbolTickerViewProxy>(CommoditySymbolTickerView),
+		commoditySheet: new ViewSet<CommoditySheetView, CommoditySheetViewProxy>(CommoditySheetView)
 	}
 };

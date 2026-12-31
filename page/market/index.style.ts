@@ -11,6 +11,7 @@ import { marketEntityStyle } from "./entity/index.style";
 import { residentAsessmentDistributionStyle } from "./assessment/distribution/index.style";
 import { microFont } from "../assets/font/index.style";
 import { cycleStyle } from "./cycle/index.style";
+import { sheetStyle } from "./sheet/index.style";
 
 export const marketStyle = () => child('ui-market',
 	display('block'),
@@ -20,6 +21,7 @@ export const marketStyle = () => child('ui-market',
 	commodityStyle(),
 	marketEntityStyle(),
 	cycleStyle(),
+	sheetStyle(),
 	residentAsessmentDistributionStyle(),
 
 	changeAnimation,
@@ -106,6 +108,17 @@ export const marketStyle = () => child('ui-market',
 
 			width(percentage(100))
 		)
+	),
+
+	child('ui-sheet-link',
+		display('inline-block'),
+		marginBottom(pageGutter),
+
+		paddingInline(pageGutter.divide(2)),
+		paddingBlock(pageGutter.divide(4)),
+
+		border(px(1), 'solid', pageTextColor),
+		cursor('pointer')
 	),
 
 	child('ui-sort',

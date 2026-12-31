@@ -130,6 +130,10 @@ export class MarketPage extends Component {
 				Market
 			</ui-title>
 
+			<ui-sheet-link ui-href='/market/sheet'>
+				Sheet
+			</ui-sheet-link>
+
 			<ui-current-cycle ui-href={`cycle/${this.currentCycle.id}`}>
 				<ui-state>
 					{this.currentCycle.closed ? 'Closed' : 'Open'}

@@ -1256,6 +1256,25 @@ export class MarketCycleChartModel {
 	}
 }
 
+export class CommoditySheetViewModel {
+	price: number;
+	change: number;
+	tag: string;
+	name: string;
+	unit: string;
+
+	private static $build(raw) {
+		const item = new CommoditySheetViewModel();
+		raw.price === undefined || (item.price = raw.price === null ? null : +raw.price)
+		raw.change === undefined || (item.change = raw.change === null ? null : +raw.change)
+		raw.tag === undefined || (item.tag = raw.tag === null ? null : `${raw.tag}`)
+		raw.name === undefined || (item.name = raw.name === null ? null : `${raw.name}`)
+		raw.unit === undefined || (item.unit = raw.unit === null ? null : `${raw.unit}`)
+		
+		return item;
+	}
+}
+
 export class StockViewModel {
 	commodity: CommoditySummaryModel;
 	quantity: number;
@@ -4281,6 +4300,27 @@ export class MarketService {
 				const d = r.data;
 
 				return d.map(d => d === null ? null : CommoditySymbolTickerViewModel["$build"](d));
+			} else if ("aborted" in r) {
+				throw new Error("request aborted by server");
+			} else if ("error" in r) {
+				throw new Error(r.error);
+			}
+		});
+	}
+
+	async getSheet(): Promise<Array<CommoditySheetViewModel>> {
+		const $data = new FormData();
+		
+
+		return await fetch(Service.toURL("FuODs3dnp2cXUzOHtxeXN1MXNxdG8wbm"), {
+			method: "post",
+			credentials: "include",
+			body: $data
+		}).then(res => res.json()).then(r => {
+			if ("data" in r) {
+				const d = r.data;
+
+				return d.map(d => d === null ? null : CommoditySheetViewModel["$build"](d));
 			} else if ("aborted" in r) {
 				throw new Error("request aborted by server");
 			} else if ("error" in r) {

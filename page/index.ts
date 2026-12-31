@@ -84,6 +84,7 @@ import { EditBoroughBoundaryAction } from "./map/edit-borough-boundary";
 import { MarketPage } from "./market";
 import { CommodityPage } from "./market/commodity";
 import { MarketEntityPage } from "./market/entity";
+import { MarketSheetPage } from "./market/sheet";
 import { ResidentAssessmentPage } from "./resident/assessment";
 import { AssessmentParameterDistributionPage } from "./market/assessment/distribution";
 import { LorePage } from "./lore";
@@ -196,6 +197,7 @@ export class Application {
 					.route('/commodity/:tag', CommodityPage)
 					.route('/entity/:id', MarketEntityPage)
 					.route('/cycle/:id', MarketCyclePage)
+					.route('/sheet', MarketSheetPage)
 
 					.route('/assessment/distribution', AssessmentParameterDistributionPage)
 				)

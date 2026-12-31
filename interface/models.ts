@@ -536,6 +536,14 @@ export interface MarketCycleChartModel {
 	opened: Date;
 }
 
+export interface CommoditySheetViewModel {
+    price: number;
+	change: number;
+	tag: string;
+	name: string;
+	unit: string;
+}
+
 export interface StockViewModel {
     commodity: CommoditySummaryModel;
 	quantity: number;

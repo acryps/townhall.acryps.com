@@ -92,6 +92,7 @@ import { TraderAskViewModel } from "././../areas/market/ask";
 import { MarketCycleSummaryModel } from "././../areas/market/cycle";
 import { MarketCycleViewModel } from "././../areas/market/cycle";
 import { CommoditySymbolTickerViewModel } from "././../areas/market/ticker";
+import { CommoditySheetViewModel } from "././../areas/market/sheet";
 import { MarketService } from "././../areas/market/service";
 import { MetricTracker } from "././../areas/metrics/tracker";
 import { MetricListValueViewModel } from "././../areas/metrics/view";
@@ -281,6 +282,7 @@ import { CommodityCategory } from "./../managed/database";
 import { StockSeedRule } from "./../managed/database";
 import { MarketCycle } from "./../managed/database";
 import { CommodityRating } from "./../managed/database";
+import { CommoditySheetView } from "./../managed/database";
 import { StockSeed } from "./../managed/database";
 import { CommoditySymbolTickerView } from "./../managed/database";
 import { CommodityTradingUnit } from "./../managed/database";
@@ -1197,6 +1199,15 @@ export class ManagedServer extends BaseServer {
 			{},
 			inject => inject.construct(MarketService),
 			(controller, params) => controller.getSymbolTicker(
+				
+			)
+		);
+
+		this.expose(
+			"FuODs3dnp2cXUzOHtxeXN1MXNxdG8wbm",
+			{},
+			inject => inject.construct(MarketService),
+			(controller, params) => controller.getSheet(
 				
 			)
 		);
@@ -7756,6 +7767,74 @@ ViewModel.mappings = {
 			
 			"id" in viewModel && (model.id = viewModel.id === null ? null : `${viewModel.id}`);
 			"opened" in viewModel && (model.opened = viewModel.opened === null ? null : new Date(viewModel.opened));
+
+			return model;
+		}
+	},
+	[CommoditySheetViewModel.name]: class ComposedCommoditySheetViewModel extends CommoditySheetViewModel {
+		async map() {
+			return {
+				price: this.$$model.price,
+				change: this.$$model.change,
+				tag: this.$$model.tag,
+				name: this.$$model.name,
+				unit: this.$$model.unit
+			}
+		};
+
+		static get items() {
+			return this.getPrefetchingProperties(ViewModel.maximumPrefetchingRecursionDepth, []);
+		}
+
+		static getPrefetchingProperties(level: number, parents: string[]) {
+			let repeats = false;
+
+			for (let size = 1; size <= parents.length / 2; size++) {
+				if (!repeats) {
+					for (let index = 0; index < parents.length; index++) {
+						if (parents[parents.length - 1 - index] == parents[parents.length - 1 - index - size]) {
+							repeats = true;
+						}
+					}
+				}
+			}
+
+			if (repeats) {
+				level--;
+			}
+
+			if (!level) {
+				return {};
+			}
+
+			return {
+				price: true,
+				change: true,
+				tag: true,
+				name: true,
+				unit: true
+			};
+		};
+
+		static toViewModel(data) {
+			const item = new CommoditySheetViewModel(null);
+			"price" in data && (item.price = data.price === null ? null : +data.price);
+			"change" in data && (item.change = data.change === null ? null : +data.change);
+			"tag" in data && (item.tag = data.tag === null ? null : `${data.tag}`);
+			"name" in data && (item.name = data.name === null ? null : `${data.name}`);
+			"unit" in data && (item.unit = data.unit === null ? null : `${data.unit}`);
+
+			return item;
+		}
+
+		static async toModel(viewModel: CommoditySheetViewModel) {
+			const model = new CommoditySheetView();
+			
+			"price" in viewModel && (model.price = viewModel.price === null ? null : +viewModel.price);
+			"change" in viewModel && (model.change = viewModel.change === null ? null : +viewModel.change);
+			"tag" in viewModel && (model.tag = viewModel.tag === null ? null : `${viewModel.tag}`);
+			"name" in viewModel && (model.name = viewModel.name === null ? null : `${viewModel.name}`);
+			"unit" in viewModel && (model.unit = viewModel.unit === null ? null : `${viewModel.unit}`);
 
 			return model;
 		}

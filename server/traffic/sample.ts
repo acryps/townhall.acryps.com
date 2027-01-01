@@ -2,11 +2,11 @@ import { DbContext } from "../managed/database";
 import { Point } from "../../interface/point";
 import { convertToLegalCompanyName } from "../../interface/company";
 import { TrafficAnalysisSampleModel } from "../areas/train/analysis.view";
-import { RailGraph, stationIdOfNode } from "./graph";
+import { stationIdOfNode } from "./graph";
 import { RouteFinder } from "./route-finder";
 import { PropertyPointResolver } from "./property-point";
 import { resolveResidentProperties } from "./resident-properties";
-import { WalkTimeResolver } from "./street-graph";
+import { StreetProximityIndex, TravelGraph } from "./street-graph";
 
 type Candidate = {
 	residentId: string;
@@ -22,8 +22,8 @@ type Candidate = {
 // takes the already-built graph/points resolver instead of building its own, so it rides along with
 // the single worker-thread run that already builds them for the main traffic report (see
 // traffic/index.ts) - the results are cached there, not recomputed on every page load.
-export async function collectTrafficSamples(database: DbContext, graph: RailGraph, points: PropertyPointResolver, count: number, walkTimes: WalkTimeResolver): Promise<TrafficAnalysisSampleModel[]> {
-	const finder = new RouteFinder(graph, walkTimes);
+export async function collectTrafficSamples(database: DbContext, graph: TravelGraph, points: PropertyPointResolver, count: number, proximity: StreetProximityIndex): Promise<TrafficAnalysisSampleModel[]> {
+	const finder = new RouteFinder(graph, proximity);
 
 	const { residents, homePropertyByResident, workPropertyByResident, officeByResident } = await resolveResidentProperties(database, points);
 	const residentsById = new Map(residents.map(resident => [resident.id, resident]));
@@ -107,7 +107,17 @@ export async function collectTrafficSamples(database: DbContext, graph: RailGrap
 
 		for (let edge of route.edges) {
 			if (edge.kind == 'walk') {
-				path.push(edge.to == 'destination' ? toPoint : graph.stationsById.get(stationIdOfNode(edge.to)).position);
+				// traces every street pixel the walk actually crosses (not just the leg's two ends),
+				// so the sample shows the real street-following route, not a straight-line shortcut
+				const stationId = stationIdOfNode(edge.to);
+
+				if (edge.to == 'destination') {
+					path.push(toPoint);
+				} else if (stationId) {
+					path.push(graph.stationsById.get(stationId).position);
+				} else {
+					path.push(graph.streetPixels.get(edge.to));
+				}
 			} else if (edge.kind == 'ride') {
 				path.push(...edge.path);
 			}

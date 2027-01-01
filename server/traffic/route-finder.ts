@@ -1,19 +1,25 @@
 import { Point } from "../../interface/point";
 import { TrafficConfiguration } from "./configuration";
 import { findPath, PathResult } from "./astar";
-import { RailEdge, RailGraph, entryNode, exitNode, stationIdOfNode } from "./graph";
-import { WalkTimeResolver } from "./street-graph";
+import { RailEdge, entryNode, exitNode, stationIdOfNode } from "./graph";
+import { offStreetCost, StreetProximityIndex, TravelGraph } from "./street-graph";
 
-// wraps the static rail graph with the two walking edges every journey needs - origin to station,
-// station to destination (plus the direct walk, in case that's just faster) - and caches results
-// per property pair, since many residents share the same home or workplace. walking times come from
-// `walkTimes`, which favours mapped streets over cutting across open ground (see street-graph.ts).
+// wraps the merged rail + street graph with the two walking edges every journey needs - origin to
+// the street/rail network, network to destination - plus a direct walk that's always available, no
+// matter the distance, for whenever no street helps - and caches results per property pair, since
+// many residents share the same home or workplace.
+//
+// walking off a mapped street is always possible, just slow (see offStreetWalkingSlowdownFactor in
+// configuration.ts) - `proximity` additionally offers a short, bounded walk directly onto (or off)
+// a mapped street (see maxOffStreetWalkDistanceUnits), which is how a trip actually gets to use a
+// street's full walking speed for the distance it covers, instead of walking the whole way at the
+// slow off-street pace.
 export class RouteFinder {
 	private cache = new Map<string, PathResult<RailEdge> | null>();
 
 	constructor(
-		private graph: RailGraph,
-		private walkTimes: WalkTimeResolver
+		private graph: TravelGraph,
+		private proximity: StreetProximityIndex
 	) {}
 
 	findRoute(fromId: string, fromPoint: Point, toId: string, toPoint: Point): PathResult<RailEdge> | null {
@@ -26,29 +32,31 @@ export class RouteFinder {
 		const getNeighbors = (node: string): RailEdge[] => {
 			if (node == 'origin') {
 				const edges: RailEdge[] = [
-					{ to: 'destination', cost: this.walkTimes.time(fromPoint, toPoint), kind: 'walk' }
+					{ to: 'destination', cost: offStreetCost(fromPoint.distance(toPoint)), kind: 'walk' }
 				];
 
 				for (let station of this.graph.stationsById.values()) {
-					edges.push({
-						to: entryNode(station.id),
-						cost: this.walkTimes.time(fromPoint, station.position),
-						kind: 'walk'
-					});
+					edges.push({ to: entryNode(station.id), cost: offStreetCost(fromPoint.distance(station.position)), kind: 'walk' });
+				}
+
+				for (let pixel of this.proximity.nearby(fromPoint)) {
+					edges.push({ to: pixel.key, cost: offStreetCost(pixel.distance), kind: 'walk' });
 				}
 
 				return edges;
 			}
 
 			const staticEdges = this.graph.adjacency.get(node) ?? [];
+			const pixel = this.graph.streetPixels.get(node);
+
+			if (pixel) {
+				return [...staticEdges, { to: 'destination', cost: offStreetCost(pixel.distance(toPoint)), kind: 'walk' }];
+			}
 
 			if (node.startsWith('exit:')) {
 				const station = this.graph.stationsById.get(stationIdOfNode(node));
 
-				return [
-					...staticEdges,
-					{ to: 'destination', cost: this.walkTimes.time(station.position, toPoint), kind: 'walk' }
-				];
+				return [...staticEdges, { to: 'destination', cost: offStreetCost(station.position.distance(toPoint)), kind: 'walk' }];
 			}
 
 			return staticEdges;
@@ -64,7 +72,9 @@ export class RouteFinder {
 			}
 
 			const stationId = stationIdOfNode(node);
-			const position = stationId ? this.graph.stationsById.get(stationId).position : toPoint;
+			const position = stationId
+				? this.graph.stationsById.get(stationId).position
+				: this.graph.streetPixels.get(node) ?? toPoint;
 
 			return position.distance(toPoint) / TrafficConfiguration.heuristicTrainSpeedUnitsPerSecond;
 		};

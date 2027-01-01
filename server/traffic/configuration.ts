@@ -5,10 +5,16 @@ export const TrafficConfiguration = {
 	// how fast a resident walks on a mapped street, or when not on a train
 	walkingSpeedUnitsPerSecond: 1.1,
 
-	// walking off a mapped street (eg. cutting straight across a plot) is this much slower per unit
-	// distance than walking an actual street - streets are strongly favoured, but a short direct cut
-	// can still win over a long detour to reach one
+	// walking off a mapped street (eg. cutting across a plot to reach one) is this much slower per
+	// unit distance than walking an actual street
 	offStreetWalkingSlowdownFactor: 25,
+
+	// how far (in map position units - 1 unit is roughly 1 meter, see walkingSpeedUnitsPerSecond)
+	// origin/destination search for a street pixel to actually join the street network - not a limit
+	// on off-street walking itself (that's always possible, see offStreetWalkingSlowdownFactor), just
+	// how far out of the way a trip will look for a street worth using before giving up and walking
+	// there directly at the slow off-street pace for the whole distance
+	maxOffStreetWalkDistanceUnits: 30,
 
 	// upper-bound train speed used only as the A* heuristic in route-finder.ts, calculated from the
 	// fastest train route class before the analysis starts routing anything (see traffic/index.ts)

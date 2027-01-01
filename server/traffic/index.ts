@@ -3,7 +3,7 @@ import { DbContext } from "../managed/database";
 import { WorkerDispatch, WorkerHandle } from "../worker";
 import { Task } from "../scheduler";
 import { buildRailGraph } from "./graph";
-import { buildStreetGraph, WalkTimeResolver } from "./street-graph";
+import { buildStreetGraph, mergeStreetGraph, StreetProximityIndex } from "./street-graph";
 import { buildMovements } from "./movements";
 import { aggregateMovements } from "./aggregate";
 import { printTrafficReport } from "./report";
@@ -40,16 +40,18 @@ export class TrafficAnalysisWorkerHandle extends WorkerHandle {
 		);
 
 		logger.log('building rail graph');
-		const graph = await buildRailGraph(database, points);
+		const rail = await buildRailGraph(database, points);
 
 		logger.log('building street graph');
-		const walkTimes = new WalkTimeResolver(await buildStreetGraph(database));
+		const streets = await buildStreetGraph(database);
+		const proximity = new StreetProximityIndex(streets);
+		const graph = mergeStreetGraph(rail, streets, proximity);
 
 		logger.log('collecting weekly movements');
 		const movements = await buildMovements(database, points);
 
 		logger.log(`routing ${movements.length} distinct movements`);
-		const report = await aggregateMovements(graph, movements, points, walkTimes);
+		const report = await aggregateMovements(graph, movements, points, proximity);
 
 		printTrafficReport(logger, graph, report);
 
@@ -57,7 +59,7 @@ export class TrafficAnalysisWorkerHandle extends WorkerHandle {
 		const shapes = await buildTrafficShapes(database, graph, report);
 
 		logger.log('collecting traffic analysis samples');
-		const samples = await collectTrafficSamples(database, graph, points, 20, walkTimes);
+		const samples = await collectTrafficSamples(database, graph, points, 20, proximity);
 
 		return { shapes, samples };
 	}

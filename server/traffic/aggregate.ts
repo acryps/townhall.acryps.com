@@ -1,9 +1,9 @@
 import { Point } from "../../interface/point";
-import { RailGraph, stationIdOfNode } from "./graph";
+import { stationIdOfNode } from "./graph";
 import { RouteFinder } from "./route-finder";
 import { Movement, MovementKind } from "./movements";
 import { PropertyPointResolver } from "./property-point";
-import { WalkTimeResolver } from "./street-graph";
+import { StreetProximityIndex, TravelGraph } from "./street-graph";
 
 export interface SegmentStats {
 	routeId: string;
@@ -49,12 +49,24 @@ const ensureStation = (stations: Map<string, StationStats>, stationId: string): 
 // weekly trips board, alight, pass through (stay on board while the train stops there) or transfer
 // there, and per track segment (a route's two directions combined), how many weekly trips use it.
 export async function aggregateMovements(
-	graph: RailGraph,
+	graph: TravelGraph,
 	movements: Movement[],
 	points: PropertyPointResolver,
-	walkTimes: WalkTimeResolver
+	proximity: StreetProximityIndex
 ): Promise<TrafficReport> {
-	const finder = new RouteFinder(graph, walkTimes);
+	const finder = new RouteFinder(graph, proximity);
+
+	// resolves where a 'walk' edge's target node actually is - 'destination', a rail station's
+	// entry/exit, or a street pixel (anything not recognised as the first two)
+	const positionOf = (node: string, toPoint: Point): Point => {
+		if (node == 'destination') {
+			return toPoint;
+		}
+
+		const stationId = stationIdOfNode(node);
+
+		return stationId ? graph.stationsById.get(stationId).position : graph.streetPixels.get(node);
+	};
 
 	const segments = new Map<string, SegmentStats>();
 	const stations = new Map<string, StationStats>();
@@ -78,17 +90,23 @@ export async function aggregateMovements(
 			continue;
 		}
 
-		// tracks where along the route we currently are, in map position units, so a 'walk' edge
-		// (the only kind that actually moves between two points) can be turned into an actual line
+		// tracks where the current walking leg started (origin, or wherever the last train ride
+		// ended), so a whole leg - however many street-pixel hops it's actually made of - still turns
+		// into a single reported line from where it started to where it reaches the network/destination
 		let position = fromPoint;
 
 		for (let index = 0; index < path.edges.length; index++) {
 			const edge = path.edges[index];
 
 			if (edge.kind == 'walk') {
-				const destination = edge.to == 'destination'
-					? toPoint
-					: graph.stationsById.get(stationIdOfNode(edge.to)).position;
+				const reachesNetworkOrDestination = edge.to == 'destination' || !!stationIdOfNode(edge.to);
+
+				if (!reachesNetworkOrDestination) {
+					// mid-leg hop onto the next street pixel - not the end of the leg yet
+					continue;
+				}
+
+				const destination = positionOf(edge.to, toPoint);
 
 				walks.push({ from: position, to: destination, kind: movement.kind });
 				position = destination;

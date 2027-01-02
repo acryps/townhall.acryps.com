@@ -22,6 +22,10 @@ export class RouteFinder {
 		private proximity: StreetProximityIndex
 	) {}
 
+	get cacheSize() {
+		return this.cache.size;
+	}
+
 	findRoute(fromId: string, fromPoint: Point, toId: string, toPoint: Point): PathResult<RailEdge> | null {
 		const key = `${fromId}->${toId}`;
 

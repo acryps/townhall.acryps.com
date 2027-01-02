@@ -13,7 +13,8 @@ const maxWalkAlpha = 1;
 
 // builds the map layer shapes for the traffic analysis: every station as its boundary outline
 // (labeled with its name, clickable through to its property), one faint walked line per distinct
-// unrouted leg (origin to first station, last station to destination) - deduped by exact from/to,
+// walking leg (origin to first station, last station to destination) - tracing the real street path
+// it takes (not a straight line over whatever's between the two ends), deduped by exact from/to,
 // since many movements share the same walk (e.g. the same home walking to the same nearest
 // station), with overlapping duplicates folded into a single line that gets more opaque the more
 // movements share it, instead of stacking separate half-transparent lines on top of each other -
@@ -50,23 +51,24 @@ export async function buildTrafficShapes(database: DbContext, graph: RailGraph, 
 		});
 	}
 
-	const walks = new Map<string, { from: Point, to: Point, kind: MovementKind, count: number }>();
+	const walks = new Map<string, { path: Point[], kind: MovementKind, count: number }>();
 
 	for (let walk of report.walks) {
 		// property/station centers can land on a fractional coordinate - every other shape in the
 		// app lives on the integer pixel grid, which is what drawDanwinstonLine's Bresenham walker
 		// assumes: it steps x/y by whole units and only stops once it lands exactly on the endpoint,
 		// so a fractional endpoint can make it step straight past the target forever
-		const from = walk.from.floor();
-		const to = walk.to.floor();
+		const path = walk.path.map(point => point.floor());
 
-		const key = `${from.pack()}:${to.pack()}:${walk.kind}`;
+		const key = `${path[0].pack()}:${path[path.length - 1].pack()}:${walk.kind}`;
 		const existing = walks.get(key);
 
 		if (existing) {
 			existing.count++;
 		} else {
-			walks.set(key, { from, to, kind: walk.kind, count: 1 });
+			// same from/to always routes the same way (A* is deterministic), so the first path seen
+			// for this key is the one every other movement sharing it also took
+			walks.set(key, { path, kind: walk.kind, count: 1 });
 		}
 	}
 
@@ -83,7 +85,7 @@ export async function buildTrafficShapes(database: DbContext, graph: RailGraph, 
 		shapes.push({
 			id: '',
 			stroke: walk.kind == 'visit' ? `rgba(255, 0, 0, ${alpha})` : `rgba(0, 0, 255, ${alpha})`,
-			bounds: Point.pack([walk.from, walk.to]),
+			bounds: Point.pack(walk.path),
 			open: true
 		});
 	}

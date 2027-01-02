@@ -18,6 +18,10 @@ export class MapImporter extends Task {
 	// this makes sure that all tiles are saved at some point
 	static readonly sureSaved = 1000 * 60 * 5;
 
+	// the tile server should respond in well under this - if it doesn't, abort rather than hang the
+	// fetch forever (the worker-level watchdog in `WorkerDispatch` is a backstop, not the first line)
+	static readonly fetchTimeout = 1000 * 30;
+
 	private static instance: MapImporter;
 
 	private logger = new Logger('map-import');
@@ -60,7 +64,13 @@ export class MapImporter extends Task {
 			if (!imported.includes(point.toString())) {
 				console.log(point.x, point.y);
 
-				await this.update(point);
+				try {
+					await this.update(point);
+				} catch (error) {
+					// one region failing (eg. a timed-out fetch) shouldn't abort the whole reimport -
+					// log it and move on, the region can be picked up again on the next reimport/integrity check
+					this.logger.error(`reimport: region ${point.x} ${point.y} failed`, error);
+				}
 
 				imported.push(point.toString());
 			}
@@ -103,7 +113,14 @@ export class MapImporter extends Task {
 				this.changedRegions.splice(index, 1);
 			}
 
-			await this.dispatchUpdate(entry.region);
+			try {
+				await this.dispatchUpdate(entry.region);
+			} catch (error) {
+				// a failed region (eg. a timed-out fetch or a watchdog-killed worker) shouldn't stop the rest
+				// of this tick's regions from being processed - the backstop schedule still has this region
+				// queued separately, so it'll get retried within `sureSaved` even if that's its only remaining entry
+				this.logger.error(`debounced update for region ${entry.region.x} ${entry.region.y} failed`, error);
+			}
 		}
 
 		for (let [key, entry] of this.backstopSchedule) {
@@ -114,7 +131,11 @@ export class MapImporter extends Task {
 
 			this.backstopSchedule.delete(key);
 
-			await this.dispatchUpdate(entry.region);
+			try {
+				await this.dispatchUpdate(entry.region);
+			} catch (error) {
+				this.logger.error(`backstop update for region ${entry.region.x} ${entry.region.y} failed`, error);
+			}
 		}
 
 		return Number.isFinite(soonest) ? soonest : 1000 * 60;
@@ -132,7 +153,9 @@ export class MapImporter extends Task {
 			logger.log(`fetch ${type}`);
 
 			const source = Buffer.from(
-				await fetch(`http://minecraft.acryps.com:9994/${type == MapType.overworld ? 'day' : 'night'}/${region.x}/${region.y}`)
+				await fetch(`http://minecraft.acryps.com:9994/${type == MapType.overworld ? 'day' : 'night'}/${region.x}/${region.y}`, {
+					signal: AbortSignal.timeout(MapImporter.fetchTimeout)
+				})
 					.then(response => response.arrayBuffer())
 			);
 

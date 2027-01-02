@@ -16,6 +16,46 @@ export class WorkerDispatch {
 	static applicationMain: string;
 	static database: DbContext;
 
+	// how long a dispatched worker may go without producing any output before the watchdog below
+	// considers it stuck and kills it - without this, a hang anywhere inside the worker (a stalled
+	// fetch, a stuck decode, ...) would occupy its `workerConcurrency` slot forever and block every
+	// other worker-dispatched task behind it. measured from the last line of output, not from dispatch
+	// start, so a task that's legitimately slow but still logging progress (eg. routing tens of
+	// thousands of movements) isn't killed mid-flight just for taking longer than this
+	static readonly maxDispatchDuration = 1000 * 60 * 2;
+
+	// how often the watchdog sweeps for dispatches that have overrun `maxDispatchDuration`
+	static readonly watchdogInterval = 1000 * 30;
+
+	// dispatches currently in flight, keyed by identifier - the watchdog walks this to find stuck ones
+	private static active = new Map<string, { worker: Worker, startedAt: number, lastActivityAt: number, fail: (error: Error) => void }>();
+
+	private static watchdogStarted = false;
+
+	private static ensureWatchdog() {
+		if (this.watchdogStarted) {
+			return;
+		}
+
+		this.watchdogStarted = true;
+
+		// unref'd so this interval alone never keeps the process alive
+		setInterval(() => {
+			const now = Date.now();
+
+			for (let [identifier, entry] of this.active) {
+				if (now - entry.lastActivityAt > this.maxDispatchDuration) {
+					this.logger.error(`watchdog: dispatch ${identifier} produced no output for ${now - entry.lastActivityAt}ms, terminating`);
+
+					this.active.delete(identifier);
+
+					entry.worker.terminate().catch(() => {});
+					entry.fail(new Error(`worker dispatch ${identifier} timed out after ${this.maxDispatchDuration}ms`));
+				}
+			}
+		}, this.watchdogInterval).unref();
+	}
+
 	static main(database: DbContext) {
 		if (parentPort) {
 			this.logger.log(`started as worker`);
@@ -45,6 +85,8 @@ export class WorkerDispatch {
 	}
 
 	static dispatch<ResponseType>(handle: typeof WorkerHandle, context?: any) {
+		this.ensureWatchdog();
+
 		const identifier = Math.random().toString(36).substring(2);
 		const logger = this.logger.task(`${handle.name} ${identifier}`);
 
@@ -66,7 +108,12 @@ export class WorkerDispatch {
 				stderr: true
 			});
 
+			const entry = { worker, startedAt: start, lastActivityAt: start, fail };
+			this.active.set(identifier, entry);
+
 			worker.stdout.on('data', (chunk) => {
+				entry.lastActivityAt = Date.now();
+
 				process.stdout.write(`\x1b[2m${identifier} ${chunk}\x1b[0m`);
 
 				// attribute the worker's output back to whichever task dispatched it, so it shows up on the /queue page
@@ -82,11 +129,15 @@ export class WorkerDispatch {
 			});
 
 			worker.stderr.on('data', (chunk) => {
+				entry.lastActivityAt = Date.now();
+
 				process.stderr.write(`${identifier} ${chunk}`);
 			});
 
 			worker.on('message', async result => {
 				logger.finish(`completed in ${Date.now() - start}ms`);
+
+				this.active.delete(identifier);
 
 				const deserialized = await this.deserialize(result, this.database);
 				await worker.terminate();
@@ -100,6 +151,8 @@ export class WorkerDispatch {
 
 			worker.on('error', async error => {
 				logger.error(`failed in ${Date.now() - start}ms`, error);
+
+				this.active.delete(identifier);
 
 				await worker.terminate();
 

@@ -16,6 +16,13 @@ export const TrafficConfiguration = {
 	// there directly at the slow off-street pace for the whole distance
 	maxOffStreetWalkDistanceUnits: 30,
 
+	// a street's drawn path is walked pixel by pixel (see street-graph.ts), but routing a node per
+	// pixel doesn't scale - a single street can be thousands of pixels long, and every one of them
+	// becomes a node the router has to consider. instead, only every Nth pixel along a street (plus
+	// every actual intersection with another street, so crossings still connect) becomes a routable
+	// node, with a straight line assumed to approximate the street's curve between two of them
+	streetNodeSpacingUnits: 10,
+
 	// upper-bound train speed used only as the A* heuristic in route-finder.ts, calculated from the
 	// fastest train route class before the analysis starts routing anything (see traffic/index.ts)
 	heuristicTrainSpeedUnitsPerSecond: null,

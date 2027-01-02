@@ -117,11 +117,31 @@ export class MarketTracker {
 			: 0;
 
 		// carry the previous price forward if the segment step didn't touch this commodity this cycle
-		rating.price = this.pendingPrices.get(commodity.id) ?? this.find(commodity)?.rating.price ?? null;
+		const price = this.pendingPrices.get(commodity.id) ?? this.find(commodity)?.rating.price ?? null;
+
+		// simulate market noise - every price drifts randomly each cycle, on top of any deliberate move
+		const amplitude = this.volatility(cycle);
+		rating.price = price == null ? null : price * (1 + (Math.random() * 2 - 1) * amplitude / 100);
 
 		await rating.create();
 
 		return rating;
+	}
+
+	// how far a price can randomly drift this cycle, in percent (applied as +/- this amount)
+	// uncertainty, speculation and risk appetite widen swings, confidence narrows them - an extreme
+	// outlook (either very pessimistic or very optimistic), like a bubble or a panic, widens them too
+	private volatility(cycle: MarketCycle) {
+		const uncertainty = cycle.uncertainty ?? 0.5;
+		const speculation = cycle.speculation ?? 0.5;
+		const riskAppetite = cycle.riskAppetite ?? 0.5;
+		const confidence = cycle.confidence ?? 0.5;
+		const outlookExtremity = Math.abs((cycle.outlook ?? 0.5) - 0.5) * 2;
+
+		const turbulence = (uncertainty + speculation + riskAppetite + (1 - confidence) + outlookExtremity) / 5;
+
+		// 0.05% in a calm, fundamental, confident, defensive, neutral market - up to 0.6% in a turbulent one
+		return 0.05 + turbulence * 0.55;
 	}
 
 	// estimate the stock size of the commodity across the entire population
